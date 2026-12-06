@@ -10,6 +10,7 @@ import { openCamera, openFile, stopStream, keepAwake, say, setVoice, unlockVoice
 import { renderKeyframe, renderTrajectory, thumb, tag } from './draw.js';
 
 import { APP_VERSION, APP_DATE, CHANGELOG } from './version.js';
+import { qBtn, helpBox, wireHelp } from './help.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const view = $('#view');
@@ -1014,10 +1015,10 @@ async function shoeEdit(id) {
       <h2>클릿 위치 <small class="muted">비워 둬도 돼요</small></h2>
       <div class="card">
         <table class="foot-table"><thead><tr><th></th><th>왼발</th><th>오른발</th></tr></thead><tbody>
-        ${Object.entries(FOOT_FIELDS).map(([k, f]) => `<tr><th>${f.label} <small class="muted">${f.unit}</small></th>
+        ${Object.entries(FOOT_FIELDS).map(([k, f]) => `<tr><th><span class="lrow">${f.label} <small class="muted">${f.unit}</small>${qBtn('cleat-' + k, '클릿 ' + f.label)}</span></th>
           <td><input type="number" step="0.5" inputmode="decimal" data-side="left" data-k="${k}" value="${esc(s.left?.[k] ?? '')}" aria-label="왼발 ${f.label}"></td>
           <td><input type="number" step="0.5" inputmode="decimal" data-side="right" data-k="${k}" value="${esc(s.right?.[k] ?? '')}" aria-label="오른발 ${f.label}"></td></tr>
-          <tr class="tiprow"><td colspan="3">${f.tip}</td></tr>`).join('')}
+          <tr class="tiprow"><td colspan="3">${helpBox('cleat-' + k, k, { label: '클릿 ' + f.label })}</td></tr>`).join('')}
         </tbody></table>
         <label class="memo-l">메모<textarea id="sMemo" rows="2" placeholder="예: 오른발이 조금 더 바깥쪽이 편함">${esc(s.memo)}</textarea></label>
         <p class="small"><a href="#/cleat">📘 재는 방법 · 장착 가이드 보기</a></p>
@@ -1029,6 +1030,7 @@ async function shoeEdit(id) {
         <p class="muted small">위에서부터 최신이에요. 바꾼 뒤 불편한 곳이 줄었는지 비교해 보세요.</p>` : ''}
       ${!isNew ? '<button class="btn danger ghost" id="delShoe">신발 삭제</button>' : ''}`;
     drawAdvice();
+    wireHelp(view);
     $$('[data-sy]', view).forEach((b) => b.onclick = () => {
       const k = b.dataset.sy;
       if (k === 'none') symptoms = symptoms.includes('none') ? [] : ['none'];
@@ -1238,9 +1240,9 @@ async function settings() {
     </div>
     <h2>📏 신체 정보</h2>
     <div class="card form">
-      <label>키 (cm)<input type="number" inputmode="decimal" id="heightCm" value="${esc(st.heightCm)}"></label>
-      <label>인심 (cm)<input type="number" inputmode="decimal" id="inseamCm" value="${esc(st.inseamCm)}"></label>
-      <p class="hint full">인심: 맨발로 벽에 붙어 서서 다리 사이에 책을 끼워 올린 높이(바닥~책 윗면).</p>
+      <label><span class="lrow">키 (cm)${qBtn('body-heightCm', '키')}</span><input type="number" inputmode="decimal" id="heightCm" value="${esc(st.heightCm)}"></label>
+      <label><span class="lrow">인심 (cm)${qBtn('body-inseamCm', '인심')}</span><input type="number" inputmode="decimal" id="inseamCm" value="${esc(st.inseamCm)}"></label>
+      ${helpBox('body-heightCm', 'heightCm', { label: '키' })}${helpBox('body-inseamCm', 'inseamCm', { label: '인심' })}
     </div>
     <h2>📷 촬영</h2>
     <div class="card form">
@@ -1258,6 +1260,7 @@ async function settings() {
       <label class="btn ghost">백업 불러오기<input type="file" accept="application/json" id="imp" hidden></label>
     </div>`;
 
+  wireHelp(view);
   $('#showKey').onclick = (e) => { e.preventDefault(); const i = $('#apiKey'); i.type = i.type === 'password' ? 'text' : 'password'; };
   $('#save').onclick = () => {
     store.saveSettings({

@@ -1,5 +1,8 @@
 // 자전거 측면 그림(치수선 + 번호 버튼)과 세팅/지오메트리 입력 부품
 import { CATS, SETUP_FIELDS, GEO_FIELDS, visibleSetupKeys, isEmpty } from './fields.js';
+import { qBtn, helpBox, wireHelp } from './help.js';
+import { getSettings } from './store.js';
+import { lemondSaddleHeightMm } from './sim.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -85,6 +88,13 @@ export function bikeSVG(keys, defs, { clipOn = false, values = {} } = {}) {
   return `<svg viewBox="0 0 640 410" class="bikesvg" role="img" aria-label="자전거 측면 치수 그림">${bikeBody(clipOn)}${dims}</svg>`;
 }
 
+// ? 설명에 덧붙일 내 값 (안장 높이: 내 인심으로 계산한 참고값)
+function extraFor(k) {
+  if (k !== 'saddleHeight') return '';
+  const inseam = Number(getSettings().inseamCm);
+  return inseam ? `🧮 내 인심 ${inseam}cm → 참고 시작값 약 <b>${lemondSaddleHeightMm(inseam)}mm</b>` : '🧮 설정에 인심을 넣으면 내 참고 시작값을 계산해 드려요.';
+}
+
 /**
  * 그림 + 분류별 입력칸 편집기
  * @returns {{ read: () => object }}
@@ -104,10 +114,10 @@ export function mountEditor(box, { kind = 'setup', values = {}, posture = 'road_
       const gk = keys.filter((k) => defs[k].cat === g);
       if (!gk.length) return '';
       return `<div class="fgroup"><h4 style="--c:${CATS[g].color}">${CATS[g].icon} ${CATS[g].label} <small>${CATS[g].desc}</small></h4>
-        <div class="form">${gk.map((k) => `<label data-key="${k}">
-          <span>${numOf(k) ? `<b class="n" style="--c:${CATS[defs[k].cat].color}">${numOf(k)}</b>` : ''}${defs[k].label} (${defs[k].unit})</span>
+        <div class="form dense">${gk.map((k) => `<label data-key="${k}">
+          <span class="lrow"><span class="ltxt">${numOf(k) ? `<b class="n" style="--c:${CATS[defs[k].cat].color}">${numOf(k)}</b>` : ''}${defs[k].label} <small>(${defs[k].unit})</small></span>${qBtn(kind + '-' + k, defs[k].label)}</span>
           <input type="number" inputmode="decimal" step="any" name="${k}" value="${esc(values[k] ?? '')}">
-        </label>`).join('')}</div></div>`;
+        </label>${helpBox(kind + '-' + k, k, { label: (numOf(k) ? numOf(k) + '. ' : '') + defs[k].label, cat: CATS[defs[k].cat].icon + ' ' + CATS[defs[k].cat].label, extra: extraFor(k) })}`).join('')}</div></div>`;
     }).join('')}
     ${withMemo ? `<label class="memo">메모 (클릿 위치, 안장 모델, 바꾼 내용 등)<input type="text" name="memo" value="${esc(values.memo ?? '')}" placeholder="예: 클릿 뒤로 2mm, 안장 3mm 올림"></label>` : ''}`;
 
@@ -120,6 +130,7 @@ export function mountEditor(box, { kind = 'setup', values = {}, posture = 'road_
       tip.innerHTML = `<b style="color:${CATS[f.cat].color}">${numOf(k) ? numOf(k) + '. ' : ''}${f.label}</b> ${CATS[f.cat].icon} ${CATS[f.cat].label} — ${esc(f.tip)}${f.note ? `<br><small>※ ${esc(f.note)}</small>` : ''}`;
     }
   };
+  wireHelp(box, (id) => setActive(id.slice(kind.length + 1)));
   const go = (k) => {
     setActive(k);
     const input = box.querySelector(`input[name="${k}"]`);
