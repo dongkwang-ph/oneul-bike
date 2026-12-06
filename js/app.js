@@ -8,7 +8,7 @@ import * as store from './store.js';
 import { openCamera, openFile, stopStream, keepAwake, say, setVoice, unlockVoice, listCameras } from './media.js';
 import { renderKeyframe, renderTrajectory, thumb, tag } from './draw.js';
 
-const APP_VERSION = '1.1.0';
+import { APP_VERSION, APP_DATE, CHANGELOG } from './version.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const view = $('#view');
@@ -47,6 +47,16 @@ function openViewer(src) {
   v.hidden = false;
 }
 $('#viewer').addEventListener('click', () => { $('#viewer').hidden = true; });
+
+// 화면 맨 아래 버전 표시 + 변경 내역
+$('#verBtn').textContent = `오늘의 자전거 v${APP_VERSION} · ${APP_DATE} 업데이트 · 변경 내역 ›`;
+$('#clBody').innerHTML = CHANGELOG.map((c, i) => `<section class="cl-ver">
+  <h3>v${esc(c.version)} <small class="muted">${esc(c.date)}</small>${i === 0 ? ' <span class="chip">현재</span>' : ''}</h3>
+  <ul>${c.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>`).join('');
+$('#verBtn').addEventListener('click', () => { $('#changelog').hidden = false; $('#clClose').focus(); });
+$('#clClose').addEventListener('click', () => { $('#changelog').hidden = true; });
+$('#changelog').addEventListener('click', (e) => { if (e.target.id === 'changelog') $('#changelog').hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#changelog').hidden = true; });
 $('#back').addEventListener('click', () => (history.length > 1 ? history.back() : nav('')));
 
 async function render() {
@@ -87,7 +97,7 @@ async function home() {
       <a class="menu-item" href="#/settings"><span class="ico">⚙️</span><b>설정</b><small>API 키 · 신체 정보 · 음성 · 백업</small></a>
     </div>
     ${last ? `<h2>최근 분석</h2>${sessionCard(last)}` : ''}
-    <p class="muted center small">트레이닝 대시보드 · 기기 연결은 다음 업데이트에서 추가돼요 · v${APP_VERSION}</p>`;
+    <p class="muted center small">트레이닝 대시보드 · 기기 연결은 다음 업데이트에서 추가돼요</p>`;
   if (last?.images?.thumb) $('.sess img', view).src = objURL(last.images.thumb);
 }
 
@@ -950,8 +960,7 @@ async function settings() {
       <p class="small">기록은 이 폰의 브라우저 안에만 있어요. 브라우저 데이터를 지우면 사라지니 가끔 백업해 두세요.</p>
       <button class="btn ghost" id="exp">백업 파일 만들기</button>
       <label class="btn ghost">백업 불러오기<input type="file" accept="application/json" id="imp" hidden></label>
-    </div>
-    <p class="muted center small">오늘의 자전거 v${APP_VERSION}</p>`;
+    </div>`;
 
   $('#showKey').onclick = (e) => { e.preventDefault(); const i = $('#apiKey'); i.type = i.type === 'password' ? 'text' : 'password'; };
   $('#save').onclick = () => {

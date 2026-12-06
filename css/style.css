@@ -209,3 +209,17 @@ input.autofilled { border-color: #22c55e; }
 .barsim td, .barsim th { padding: .45rem .3rem; border-bottom: 1px solid var(--line); text-align: right; }
 .barsim td:first-child, .barsim th:first-child { text-align: left; }
 .barsim tr.disabled { opacity: .45; }
+
+/* 버전 표시 · 변경 내역 */
+#appFooter { text-align: center; padding: 1rem 1rem calc(1.2rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.ver { background: none; border: 0; color: var(--muted); font: inherit; font-size: .8rem; cursor: pointer; padding: .4rem .6rem; }
+.ver:hover, .ver:focus-visible { color: var(--text); }
+body.staging #appFooter { display: none; }
+#changelog { position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 70; display: grid; place-items: center; padding: 1rem; }
+#changelog[hidden] { display: none; }
+.cl-box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; width: min(560px, 100%); max-height: 85vh; overflow: auto; padding: 1rem 1.2rem; }
+.cl-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -1rem; background: var(--card); }
+.cl-head h2 { margin: .2rem 0; }
+.cl-ver h3 { margin: 1rem 0 .3rem; }
+.cl-ver ul { margin: 0; padding-left: 1.2rem; font-size: .92rem; }
+.cl-ver li { margin: .2rem 0; }

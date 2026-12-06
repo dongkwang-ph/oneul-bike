@@ -1,9 +1,9 @@
 // 서비스 워커: 앱 파일은 "네트워크 우선"(업데이트 즉시 반영), 외부 라이브러리·모델은 "캐시 우선"
-const VERSION = 'oneul-bike-v2';
+const VERSION = 'oneul-bike-v3';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/app.js', './js/analysis.js', './js/references.js', './js/sim.js', './js/store.js',
-  './js/media.js', './js/draw.js', './js/pose.js', './js/capture.js', './js/aero.js', './js/coach.js', './js/fields.js', './js/bikeui.js',
+  './js/media.js', './js/draw.js', './js/pose.js', './js/capture.js', './js/aero.js', './js/coach.js', './js/fields.js', './js/bikeui.js', './js/version.js',
   './icons/icon-192.png', './icons/icon-512.png',
 ];
 const CDN = ['cdn.jsdelivr.net', 'esm.sh', 'storage.googleapis.com'];
