@@ -1,0 +1,9 @@
+{
+  "name": "oneul-bike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/analysis.test.js",
+    "serve": "node tools/serve.js"
+  }
+}

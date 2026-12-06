@@ -1,0 +1,93 @@
+// 기록 저장 (IndexedDB) + 설정 (localStorage). 모든 데이터는 이 폰 안에만 저장된다.
+
+const DB_NAME = 'oneul-bike';
+const DB_VER = 1;
+let dbp;
+
+function db() {
+  if (!dbp) {
+    dbp = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VER);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('sessions')) d.createObjectStore('sessions', { keyPath: 'id', autoIncrement: true });
+        if (!d.objectStoreNames.contains('practices')) d.createObjectStore('practices', { keyPath: 'id', autoIncrement: true });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return dbp;
+}
+
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const t = d.transaction(store, mode);
+    const s = t.objectStore(store);
+    const r = fn(s);
+    t.oncomplete = () => resolve(r?.result);
+    t.onerror = () => reject(t.error);
+  });
+}
+
+export const put = (store, obj) => tx(store, 'readwrite', (s) => s.put(obj));
+export const get = (store, id) => tx(store, 'readonly', (s) => s.get(id));
+export const del = (store, id) => tx(store, 'readwrite', (s) => s.delete(id));
+export async function all(store) {
+  const list = await tx(store, 'readonly', (s) => s.getAll());
+  return (list || []).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+// ---- 설정 ----
+const DEFAULTS = {
+  apiKey: '',
+  model: 'claude-opus-5-5',
+  heightCm: '',
+  inseamCm: '',
+  voice: true,
+  recordSeconds: 25,
+  autoAI: true,
+  modelQuality: 'full',
+  cameraId: '',
+};
+
+export function getSettings() {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('oneul-bike-settings') || '{}') };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export function saveSettings(patch) {
+  const next = { ...getSettings(), ...patch };
+  localStorage.setItem('oneul-bike-settings', JSON.stringify(next));
+  return next;
+}
+
+// 백업: 기록 전체를 JSON 파일로 (사진은 base64로 포함)
+async function blobToDataURL(b) {
+  return new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(b); });
+}
+async function dataURLToBlob(u) { return (await fetch(u)).blob(); }
+
+export async function exportAll() {
+  const sessions = await all('sessions');
+  const practices = await all('practices');
+  for (const s of sessions) {
+    if (s.images) for (const k of Object.keys(s.images)) if (s.images[k] instanceof Blob) s.images[k] = await blobToDataURL(s.images[k]);
+  }
+  return { app: 'oneul-bike', version: 1, exportedAt: Date.now(), sessions, practices };
+}
+
+export async function importAll(data) {
+  if (data?.app !== 'oneul-bike') throw new Error('오늘의 자전거 백업 파일이 아니에요.');
+  let n = 0;
+  for (const s of data.sessions || []) {
+    if (s.images) for (const k of Object.keys(s.images)) if (typeof s.images[k] === 'string') s.images[k] = await dataURLToBlob(s.images[k]);
+    await put('sessions', s); n++;
+  }
+  for (const p of data.practices || []) { await put('practices', p); n++; }
+  return n;
+}
