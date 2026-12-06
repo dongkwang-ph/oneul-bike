@@ -1041,7 +1041,25 @@ function guide() {
 const routes = { '': home, setup, capture: captureScreen, result, history: historyScreen, compare, aero: aeroSetup, 'aero-run': aeroRun, settings, guide, bikes: bikesScreen, bike: bikeEdit };
 
 // 서비스 워커 (오프라인 · 홈 화면 앱)
+// 업데이트: 앱을 다시 띄울 때마다 새 버전 확인 → 새 버전이 오면 아래에 "눌러서 적용" 안내
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60 * 1000);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdateBar(); });
+}
+async function showUpdateBar() {
+  if ($('#updBar')) return;
+  let v = '';
+  try { v = (await import(`./version.js?t=${Date.now()}`)).APP_VERSION; } catch {}
+  if (v && v === APP_VERSION) return;
+  const b = document.createElement('button');
+  b.id = 'updBar';
+  b.textContent = `🔄 새 버전${v ? ' v' + v : ''} 준비됨 · 눌러서 적용`;
+  b.addEventListener('click', () => location.reload());
+  document.body.appendChild(b);
 }
 render();

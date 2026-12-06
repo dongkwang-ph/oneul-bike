@@ -1,5 +1,5 @@
 // 서비스 워커: 앱 파일은 "네트워크 우선"(업데이트 즉시 반영), 외부 라이브러리·모델은 "캐시 우선"
-const VERSION = 'oneul-bike-v3';
+const VERSION = 'oneul-bike-v4';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/app.js', './js/analysis.js', './js/references.js', './js/sim.js', './js/store.js',
@@ -9,7 +9,7 @@ const SHELL = [
 const CDN = ['cdn.jsdelivr.net', 'esm.sh', 'storage.googleapis.com'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -39,7 +39,8 @@ self.addEventListener('fetch', (e) => {
 
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(e.request)
+      // cache:'no-cache' → 폰 브라우저 임시 저장소(10분)를 건너뛰고 서버에 새 버전 확인
+      fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })
         .then((res) => {
           if (res.ok) caches.open(VERSION).then((c) => c.put(e.request, res.clone()));
           return res;

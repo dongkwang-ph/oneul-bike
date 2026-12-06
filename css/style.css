@@ -223,3 +223,7 @@ body.staging #appFooter { display: none; }
 .cl-ver h3 { margin: 1rem 0 .3rem; }
 .cl-ver ul { margin: 0; padding-left: 1.2rem; font-size: .92rem; }
 .cl-ver li { margin: .2rem 0; }
+
+/* v1.2.1 업데이트 안내 */
+#updBar { position: fixed; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 80; background: var(--accent, #22c55e); color: #04120a; border: 0; border-radius: 999px; padding: .8rem 1.3rem; font: inherit; font-weight: 700; box-shadow: 0 6px 24px rgba(0,0,0,.5); cursor: pointer; max-width: 92vw; }
+body.staging #updBar { display: none; }
