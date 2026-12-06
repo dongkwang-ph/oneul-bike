@@ -165,3 +165,47 @@ body.staging main { max-width: none; padding: 0; }
 #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 60; display: grid; place-items: center; padding: 1rem; }
 #viewer[hidden] { display: none; }
 #viewer img { max-width: 100%; max-height: 100%; }
+
+/* 자전거 그림 · 세팅 편집기 */
+.bikefig { background: #0e1626; border: 1px solid var(--line); border-radius: 12px; padding: .3rem; }
+.bikesvg { width: 100%; height: auto; display: block; }
+.bikesvg .wheel { fill: none; stroke: #2b3852; stroke-width: 7; }
+.bikesvg .hub, .bikesvg .bbc, .bikesvg .barc { fill: #64748b; }
+.bikesvg .tube { stroke: #5b6b86; stroke-width: 9; stroke-linecap: round; }
+.bikesvg .tube.thin { stroke-width: 6; }
+.bikesvg .tube.stem, .bikesvg .tube.crank, .bikesvg .tube.post { stroke-width: 7; }
+.bikesvg .tube.aero { stroke-width: 5; }
+.bikesvg .saddle, .bikesvg .pad, .bikesvg .pedal { fill: #64748b; }
+.bikesvg .spacer { fill: #475569; stroke: #0e1626; stroke-width: 1; }
+.bikesvg .bar { fill: none; stroke: #5b6b86; stroke-width: 6; stroke-linecap: round; }
+.bikesvg .ground { stroke: #1e293b; stroke-width: 2; }
+.bikesvg .dim .dl line, .bikesvg .dim .dl path { stroke: var(--c); stroke-width: 2.5; fill: none; opacity: .75; }
+.bikesvg .dim .dl line.ext { stroke-dasharray: 4 4; stroke-width: 1.2; opacity: .5; }
+.bikesvg .dim .num { cursor: pointer; outline: none; }
+.bikesvg .dim .hit { fill: transparent; }
+.bikesvg .dim .nc { fill: #0b1220; stroke: var(--c); stroke-width: 2.5; animation: pulse 1.4s ease-in-out 2; }
+.bikesvg .dim.filled .nc { fill: var(--c); }
+.bikesvg .dim text { fill: var(--c); font: 800 16px system-ui, sans-serif; pointer-events: none; }
+.bikesvg .dim.filled text { fill: #0b1220; }
+.bikesvg .dim.on .dl line, .bikesvg .dim.on .dl path { stroke: #fff; stroke-width: 4.5; opacity: 1; }
+.bikesvg .dim.on .dl line.ext { stroke-width: 1.6; }
+.bikesvg .dim.on .nc { fill: #fff; stroke: #fff; r: 18; }
+.bikesvg .dim.on text { fill: #0b1220; }
+.bikesvg .dim .num:focus-visible .nc { stroke: #fff; stroke-width: 4; }
+@keyframes pulse { 50% { r: 19; } }
+.legend { display: flex; flex-wrap: wrap; gap: .8rem; font-size: .8rem; color: var(--muted); margin: .4rem 0; }
+.legend i { display: inline-block; width: 1.4rem; height: 3px; background: var(--c); vertical-align: middle; margin-right: .3rem; border-radius: 2px; }
+.tipbox { background: var(--card2); border-radius: 10px; padding: .6rem .8rem; font-size: .9rem; margin: .4rem 0 .8rem; min-height: 2.6rem; }
+.fgroup h4 { margin: .9rem 0 .4rem; font-size: .95rem; border-left: 4px solid var(--c); padding-left: .5rem; }
+.fgroup h4 small { color: var(--muted); font-weight: 400; margin-left: .3rem; }
+.form label.on input { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,.25); }
+.form label .n { display: inline-grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--c); color: #0b1220; font-size: .72rem; margin-right: .3rem; }
+input.autofilled { border-color: #22c55e; }
+.memo { display: flex; flex-direction: column; gap: .25rem; font-size: .88rem; color: var(--muted); margin-top: .8rem; }
+.bikes .bikecard { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
+.bike-pick { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.sizes { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.barsim { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.barsim td, .barsim th { padding: .45rem .3rem; border-bottom: 1px solid var(--line); text-align: right; }
+.barsim td:first-child, .barsim th:first-child { text-align: left; }
+.barsim tr.disabled { opacity: .45; }

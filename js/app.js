@@ -1,12 +1,14 @@
 // 오늘의 자전거 – 화면 구성과 흐름
 import { POSTURES, TAGS, METRICS, RANGES, statusOf, STATUS_LABEL, STATUS_COLOR } from './references.js';
 import { analyzeFrames, ballOfFoot, torsoAngle } from './analysis.js';
-import { simulateSaddle, recommendSaddle, lemondSaddleHeightMm } from './sim.js';
+import { simulateSaddle, recommendSaddle, lemondSaddleHeightMm, barChanges } from './sim.js';
+import { SETUP_FIELDS, GEO_FIELDS, CATS, isEmpty } from './fields.js';
+import { mountEditor, setupSummaryHTML } from './bikeui.js';
 import * as store from './store.js';
 import { openCamera, openFile, stopStream, keepAwake, say, setVoice, unlockVoice, listCameras } from './media.js';
 import { renderKeyframe, renderTrajectory, thumb, tag } from './draw.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const view = $('#view');
@@ -79,6 +81,7 @@ async function home() {
     <div class="menu">
       <a class="menu-item primary" href="#/setup"><span class="ico">📷</span><b>자세 분석</b><small>측면 촬영 → 각도 측정 → AI 교정 조언</small></a>
       <a class="menu-item" href="#/aero"><span class="ico">🏁</span><b>에어로 자세 연습</b><small>TT 자세 유지 실시간 음성 코칭</small></a>
+      <a class="menu-item" href="#/bikes"><span class="ico">🚲</span><b>내 자전거</b><small>지오메트리 · 현재 세팅 · 핸들 위치</small></a>
       <a class="menu-item" href="#/history"><span class="ico">📈</span><b>기록 · 비교</b><small>이전 분석 비교, 피로 비교, 변화 그래프</small></a>
       <a class="menu-item" href="#/guide"><span class="ico">🧭</span><b>촬영 가이드</b><small>카메라 위치 · TV 미러링 · 폴드 플렉스 모드</small></a>
       <a class="menu-item" href="#/settings"><span class="ico">⚙️</span><b>설정</b><small>API 키 · 신체 정보 · 음성 · 백업</small></a>
@@ -101,56 +104,56 @@ function sessionCard(s) {
     <img alt="">
     <div>
       <div class="row-top"><b>${POSTURES[s.posture]?.label}</b>${s.tag !== 'normal' ? `<span class="chip">${TAGS[s.tag]}</span>` : ''}</div>
-      <div class="muted small">${dateStr(s.createdAt)} · ${s.cadence}rpm ${ai ? '· ' + ai : ''}</div>
+      <div class="muted small">${dateStr(s.createdAt)}${s.bike?.name ? ' · ' + esc(s.bike.name) : ''} · ${s.cadence}rpm ${ai ? '· ' + ai : ''}</div>
       <div class="pills">${pill('kneeExt')}${pill('hipClosed')}${pill('torso')}</div>
     </div></a>`;
 }
 
 // ---------- 분석 준비 ----------
-const SETUP_FIELDS = [
-  ['saddleHeight', '안장 높이 (BB~안장, mm)'],
-  ['setback', '안장 세트백 (mm)'],
-  ['stem', '스템 길이 (mm)'],
-  ['spacer', '핸들 스페이서 (mm)'],
-  ['crank', '크랭크 길이 (mm)'],
-  ['padHeight', 'TT 패드 높이 (mm)', 'tt'],
-  ['padReach', 'TT 패드 거리 (mm)', 'tt'],
-];
-
 async function setup() {
   setHeader('자세 분석 준비');
   const st = store.getSettings();
   const sessions = await store.all('sessions');
+  const bikes = await store.all('bikes');
+  let bikeId = pending?.bikeId ?? (bikes.some((b) => b.id === st.lastBikeId) ? st.lastBikeId : bikes[0]?.id ?? null);
   let posture = pending?.posture || sessions[0]?.posture || 'road_comfort';
   let tag_ = 'normal';
   let source = 'camera';
   let file = null;
+  let formCache = null;
+  let editor = null;
 
-  const lastSetup = (p) => sessions.find((s) => s.posture === p)?.setup || sessions[0]?.setup || {};
+  const bikeOf = () => bikes.find((b) => b.id === bikeId) || null;
+  const initialSetup = () => {
+    const b = bikeOf();
+    if (b?.setup && Object.values(b.setup).some((v) => !isEmpty(v))) return { ...b.setup, memo: '' };
+    const mine = (s) => (b ? s.bikeId === b.id : true);
+    const last = sessions.find((s) => mine(s) && s.posture === posture) || sessions.find(mine);
+    return last?.setup ? { ...last.setup, memo: '' } : {};
+  };
 
   const draw = () => {
-    const ls = lastSetup(posture);
+    const b = bikeOf();
+    const hasGeo = Object.values(b?.geometry || {}).some((v) => !isEmpty(v));
     view.innerHTML = `
-      <h2>1. 자세 유형</h2>
+      <h2>1. 자전거</h2>
+      ${bikes.length ? `<div class="bike-pick">${bikes.map((x) => `<button class="chip-btn ${x.id === bikeId ? 'on' : ''}" data-b="${x.id}">🚲 ${esc(x.name)}</button>`).join('')}
+        <a class="chip-btn" href="#/bikes">관리</a></div>
+        ${b ? `<p class="hint">${b.size ? '사이즈 ' + esc(b.size) + ' · ' : ''}${b.clipOn ? '클립온 에어로바 사용 · ' : ''}지오메트리 ${hasGeo ? '입력됨 ✅' : '없음'}</p>` : ''}`
+        : '<a class="notice" href="#/bike/new">🚲 <b>내 자전거</b>를 등록하면 지오메트리와 세팅을 자동으로 불러오고, AI가 더 구체적으로 조언해요. (눌러서 등록)</a>'}
+      <h2>2. 자세 유형</h2>
       <div class="choices">
         ${Object.entries(POSTURES).map(([k, p]) => `<button class="choice ${k === posture ? 'on' : ''}" data-p="${k}"><b>${p.label}</b><small>${p.desc}</small></button>`).join('')}
       </div>
       ${posture === 'tt' ? '<p class="hint">TT바 패드에 팔꿈치를 올린 에어로 자세로 촬영해 주세요.</p>' : ''}
-      <h2>2. 촬영 시점</h2>
+      <h2>3. 촬영 시점</h2>
       <div class="chips">
         ${Object.entries(TAGS).map(([k, l]) => `<button class="chip-btn ${k === tag_ ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}
       </div>
       <p class="hint">운동 초반과 후반에 각각 찍으면 <b>피로할 때 자세가 어떻게 무너지는지</b> 비교할 수 있어요.</p>
-      <h2>3. 자전거 세팅 메모 <small class="muted">(선택)</small></h2>
-      <details class="card" ${Object.keys(ls).length ? '' : 'open'}>
-        <summary>세팅 값 ${Object.values(ls).some((v) => v) ? '(지난 기록에서 불러옴)' : '입력하기'}</summary>
-        <div class="form">
-          ${SETUP_FIELDS.filter((f) => !f[2] || f[2] === posture).map(([k, l]) => `<label>${l}<input type="number" inputmode="decimal" name="${k}" value="${esc(ls[k] ?? '')}"></label>`).join('')}
-          <label class="full">메모<input type="text" name="memo" placeholder="예: 안장 3mm 올림" value=""></label>
-        </div>
-        <p class="hint">세팅을 바꿀 때마다 기록해 두면, 바꾼 뒤 자세가 어떻게 달라졌는지 비교할 수 있어요.</p>
-      </details>
-      <h2>4. 촬영 방법</h2>
+      <h2>4. 현재 세팅 <small class="muted">(선택 · ${b ? '자전거에 저장된 값을 불러왔어요' : '입력하면 비교·AI 조언이 정확해져요'})</small></h2>
+      <div class="card" id="setupEd"></div>
+      <h2>5. 촬영 방법</h2>
       <div class="chips">
         <button class="chip-btn ${source === 'camera' ? 'on' : ''}" data-s="camera">📷 카메라로 촬영 (${st.recordSeconds}초)</button>
         <button class="chip-btn ${source === 'file' ? 'on' : ''}" data-s="file">🎞️ 동영상 파일로 분석</button>
@@ -160,27 +163,27 @@ async function setup() {
       <button class="btn big" id="go">촬영 준비 시작</button>
       <p class="center small"><a href="#/guide">촬영 가이드 보기</a></p>`;
 
-    $$('[data-p]').forEach((b) => b.onclick = () => { saveForm(); posture = b.dataset.p; draw(); });
-    $$('[data-t]').forEach((b) => b.onclick = () => { saveForm(); tag_ = b.dataset.t; draw(); });
-    $$('[data-s]').forEach((b) => b.onclick = () => { saveForm(); source = b.dataset.s; draw(); });
-    $('#file')?.addEventListener('change', (e) => { saveForm(); file = e.target.files[0] || null; draw(); });
-    $('#go').onclick = () => {
+    editor = mountEditor($('#setupEd'), { kind: 'setup', values: formCache || initialSetup(), posture, clipOn: !!b?.clipOn });
+    const keep = () => { formCache = editor.read(); };
+    $$('[data-b]').forEach((x) => x.onclick = () => { bikeId = Number(x.dataset.b); formCache = null; draw(); });
+    $$('[data-p]').forEach((x) => x.onclick = () => { keep(); posture = x.dataset.p; draw(); });
+    $$('[data-t]').forEach((x) => x.onclick = () => { keep(); tag_ = x.dataset.t; draw(); });
+    $$('[data-s]').forEach((x) => x.onclick = () => { keep(); source = x.dataset.s; draw(); });
+    $('#file')?.addEventListener('change', (e) => { keep(); file = e.target.files[0] || null; draw(); });
+    $('#go').onclick = async () => {
       if (source === 'file' && !file) return toast('동영상 파일을 먼저 선택해 주세요.');
       unlockVoice();
-      pending = { posture, tag: tag_, setup: readForm(), source, file };
+      const setupVals = editor.read();
+      const bk = bikeOf();
+      if (bk) {
+        bk.setup = { ...setupVals, memo: '' };
+        await store.put('bikes', bk);
+        store.saveSettings({ lastBikeId: bk.id });
+      }
+      pending = { posture, tag: tag_, setup: setupVals, source, file, bikeId: bk?.id ?? null };
       nav('capture');
     };
-    restoreForm();
   };
-
-  let formCache = null;
-  const readForm = () => {
-    const o = {};
-    $$('.form input').forEach((i) => { o[i.name] = i.type === 'number' ? (i.value === '' ? '' : Number(i.value)) : i.value; });
-    return o;
-  };
-  const saveForm = () => { if ($('.form')) formCache = readForm(); };
-  const restoreForm = () => { if (formCache) $$('.form input').forEach((i) => { if (formCache[i.name] != null) i.value = formCache[i.name]; }); };
   draw();
 }
 
@@ -332,9 +335,12 @@ async function processRecording(rec, job, st) {
     `발 궤적 · 골반 움직임${r.metrics.hipBounce.value != null ? ` (상하 ${fmt(r.metrics.hipBounce.value)}cm)` : ''}`);
   images.thumb = await thumb(images.bdc);
 
+  const bk = job.bikeId != null ? await store.get('bikes', job.bikeId) : null;
+  const bikeSnap = bk ? { name: bk.name, model: bk.model, size: bk.size, clipOn: !!bk.clipOn, geometry: bk.geometry || {} } : null;
   const session = {
     createdAt: Date.now(),
     posture: P, tag: job.tag, setup: job.setup, source: job.source,
+    bikeId: job.bikeId ?? null, bike: bikeSnap,
     side: r.side, cadence: r.cadence, cycles: r.cycles,
     metrics: r.metrics, pxPerCm: r.pxPerCm, seg: r.seg,
     warnings: r.warnings, quality: r.quality,
@@ -386,7 +392,9 @@ async function result(id) {
     ${hipCard(s)}
     <h2>🔧 안장 높이 시뮬레이션</h2>
     <div class="card" id="sim"></div>
-    <h2>📝 세팅 메모</h2>
+    <h2>🚲 핸들 위치 시뮬레이션</h2>
+    <div class="card" id="barsim"></div>
+    <h2>📝 세팅</h2>
     <div class="card" id="setupBox"></div>
     <div class="actions">
       <a class="btn" href="#/compare/${s.id}">이전 기록과 비교</a>
@@ -403,6 +411,7 @@ async function result(id) {
   };
   renderSim(s, st);
   renderSetupBox(s);
+  renderBarSim(s);
   renderAI(s, st);
   if (autoAIFor === s.id) { autoAIFor = null; runAI(s, st); }
 }
@@ -460,27 +469,45 @@ function renderSim(s, st) {
 
 function renderSetupBox(s) {
   const box = $('#setupBox');
-  const fields = SETUP_FIELDS.filter((f) => !f[2] || f[2] === s.posture);
+  const clipOn = !!s.bike?.clipOn;
   const show = () => {
-    const items = fields.filter(([k]) => s.setup?.[k] !== '' && s.setup?.[k] != null).map(([k, l]) => `<li>${l}: <b>${esc(s.setup[k])}</b></li>`).join('');
-    box.innerHTML = `${items || s.setup?.memo ? `<ul class="kv">${items}</ul>${s.setup?.memo ? `<p>💬 ${esc(s.setup.memo)}</p>` : ''}` : '<p class="muted">기록된 세팅이 없어요.</p>'}
-      <button class="btn small ghost" id="editSetup">수정</button>`;
+    box.innerHTML = `${s.bike?.name ? `<p class="small muted">🚲 ${esc(s.bike.name)}${s.bike.size ? ' · ' + esc(s.bike.size) : ''}${clipOn ? ' · 클립온' : ''}</p>` : ''}
+      ${setupSummaryHTML(s.setup, s.posture, clipOn)}
+      <button class="btn small ghost" id="editSetup">그림 보며 수정</button>`;
     $('#editSetup').onclick = edit;
   };
   const edit = () => {
-    box.innerHTML = `<div class="form">${fields.map(([k, l]) => `<label>${l}<input type="number" inputmode="decimal" name="${k}" value="${esc(s.setup?.[k] ?? '')}"></label>`).join('')}
-      <label class="full">메모<input type="text" name="memo" value="${esc(s.setup?.memo ?? '')}"></label></div>
-      <button class="btn small" id="saveSetup">저장</button>`;
+    box.innerHTML = '<div id="ed"></div><button class="btn small" id="saveSetup">저장</button> <button class="btn small ghost" id="cancelSetup">취소</button>';
+    const ed = mountEditor($('#ed', box), { kind: 'setup', values: s.setup || {}, posture: s.posture, clipOn });
+    $('#cancelSetup').onclick = show;
     $('#saveSetup').onclick = async () => {
-      const o = {};
-      $$('input', box).forEach((i) => { o[i.name] = i.type === 'number' ? (i.value === '' ? '' : Number(i.value)) : i.value; });
-      s.setup = o;
+      s.setup = ed.read();
       await store.put('sessions', s);
       toast('저장했어요.');
       show();
+      renderBarSim(s);
     };
   };
   show();
+}
+
+// 핸들 위치 시뮬레이션 (지오메트리 + 스템 + 스페이서)
+function barSimHTML(geo, setup) {
+  const bc = barChanges(geo, setup);
+  if (!bc) return null;
+  const sign = (v) => (v > 0 ? '+' : '') + v;
+  return `<p class="small">BB 기준 핸들바 위치: <b>앞 ${Math.round(bc.base.x)}mm · 위 ${Math.round(bc.base.y)}mm</b>${bc.base.assumedStemAngle ? ' <span class="muted">(스템 각도 −6° 가정)</span>' : ''}</p>
+    <table class="barsim"><thead><tr><th>바꾸면</th><th>핸들 앞뒤</th><th>핸들 높이</th></tr></thead><tbody>
+    ${bc.cases.map((c) => `<tr class="${c.disabled ? 'disabled' : ''}"><td>${CATS[c.cat].icon} ${c.label}${c.note ? `<br><small class="muted">${c.note}</small>` : ''}</td><td>${sign(c.dx)}mm</td><td>${sign(c.dy)}mm</td></tr>`).join('')}
+    </tbody></table>
+    <p class="muted small">핸들이 앞(+)으로 가면 상체가 낮아지고 팔이 더 뻗어지며, 위(+)로 가면 상체가 세워지고 고관절이 열려요. 헤드셋 캡 10mm·스템 클램프 40mm를 가정한 계산값이에요.</p>`;
+}
+
+function renderBarSim(s) {
+  const box = $('#barsim');
+  if (!box) return;
+  const html = barSimHTML(s.bike?.geometry, s.setup);
+  box.innerHTML = html || `<p class="muted">${s.bike ? '자전거의 <b>스택·리치·헤드 각도</b>와 세팅의 <b>스템 길이</b>가 있으면 계산할 수 있어요.' : '<a href="#/bikes">내 자전거</a>를 등록하고 지오메트리를 넣으면 스템·스페이서 변경 효과를 계산해 드려요.'}</p>`;
 }
 
 function renderAI(s, st, state = {}) {
@@ -631,10 +658,11 @@ async function compare(aId, bId) {
         <td><span class="dotc" style="--c:${STATUS_COLOR[sb]}"></span>${fmt(b, 1)}</td>
         <td class="${better}">${d == null ? '–' : (d > 0 ? '+' : '') + fmt(d, 1) + def.unit}${better === 'up' ? ' ✅' : better === 'down' ? ' ⚠️' : ''}</td></tr>`;
     }).join('');
-    const setupDiff = SETUP_FIELDS.map(([k, l]) => {
+    const setupDiff = Object.entries(SETUP_FIELDS).map(([k, f]) => {
       const a = A.setup?.[k], b = B.setup?.[k];
-      if ((a === '' || a == null) && (b === '' || b == null)) return '';
-      return `<tr><td>${l}</td><td>${esc(a ?? '–')}</td><td>${esc(b ?? '–')}</td><td>${a !== b && a !== '' && b !== '' && a != null && b != null ? `${b - a > 0 ? '+' : ''}${b - a}` : ''}</td></tr>`;
+      if (isEmpty(a) && isEmpty(b)) return '';
+      const d = !isEmpty(a) && !isEmpty(b) && a !== b ? Math.round((b - a) * 10) / 10 : null;
+      return `<tr><td>${CATS[f.cat].icon} ${f.label}</td><td>${esc(isEmpty(a) ? '–' : a + f.unit)}</td><td>${esc(isEmpty(b) ? '–' : b + f.unit)}</td><td>${d == null ? '' : (d > 0 ? '+' : '') + d + f.unit}</td></tr>`;
     }).join('');
     view.innerHTML = `
       ${fatigue ? '<p class="notice">😮‍💨 피로 비교: 운동 초반(A)과 후반(B)의 자세 차이를 보여줘요.</p>' : ''}
@@ -752,6 +780,140 @@ async function aeroRun() {
   pr.start();
 }
 
+// ---------- 내 자전거 ----------
+async function bikesScreen() {
+  setHeader('내 자전거');
+  const bikes = await store.all('bikes');
+  const st = store.getSettings();
+  view.innerHTML = `
+    <p class="hint">자전거를 등록하면 촬영할 때 고르기만 하면 지오메트리와 마지막 세팅이 자동으로 들어가요.</p>
+    <div class="bikes">
+      ${bikes.length ? bikes.map((b) => {
+        const geoN = Object.values(b.geometry || {}).filter((v) => !isEmpty(v)).length;
+        const setN = Object.entries(b.setup || {}).filter(([k, v]) => k !== 'memo' && !isEmpty(v)).length;
+        return `<a class="card link-card bikecard" href="#/bike/${b.id}">
+          <div><b>🚲 ${esc(b.name)}</b>${b.id === st.lastBikeId ? ' <span class="chip">최근 사용</span>' : ''}
+          <div class="muted small">${[b.model, b.size && '사이즈 ' + b.size, b.clipOn && '클립온'].filter(Boolean).map(esc).join(' · ') || '정보 없음'}</div>
+          <div class="muted small">🔒 지오메트리 ${geoN}개 · 🎚️🔧 세팅 ${setN}개</div></div><span>›</span></a>`;
+      }).join('') : '<p class="card muted">아직 등록한 자전거가 없어요.</p>'}
+    </div>
+    <a class="btn big" href="#/bike/new">+ 자전거 등록</a>`;
+}
+
+async function bikeEdit(id) {
+  const isNew = id === 'new';
+  setHeader(isNew ? '자전거 등록' : '자전거 수정');
+  const bike = isNew ? { name: '', model: '', size: '', clipOn: false, geometry: {}, setup: {} } : await store.get('bikes', Number(id));
+  if (!bike) { view.innerHTML = '<p class="card">자전거를 찾을 수 없어요.</p>'; return; }
+  let lastFile = null;
+
+  view.innerHTML = `
+    <div class="card form">
+      <label class="full">이름 *<input type="text" id="bName" value="${esc(bike.name)}" placeholder="예: 로드 54"></label>
+      <label>모델명<input type="text" id="bModel" value="${esc(bike.model)}" placeholder="예: 캐니언 얼티밋"></label>
+      <label>사이즈<input type="text" id="bSize" value="${esc(bike.size)}" placeholder="예: 54, M"></label>
+      <label class="check full"><input type="checkbox" id="bClip" ${bike.clipOn ? 'checked' : ''}> 클립온 에어로바 사용 (TT 자세용)</label>
+    </div>
+
+    <h2>🔒 프레임 지오메트리 <small class="muted">제조사 표 값 · 바꿀 수 없음</small></h2>
+    <div class="card">
+      <p class="small">제조사 홈페이지의 <b>사이즈별 지오메트리 표</b>를 캡처해서 올리면 AI가 읽어서 채워 드려요. <span class="muted">(Claude Haiku · 1회 약 1원 이하)</span></p>
+      <label class="btn ghost">📷 지오메트리 표 캡처 올리기<input type="file" accept="image/*" id="geoFile" hidden></label>
+      <div id="geoStatus"></div>
+      <div id="geoEd"></div>
+    </div>
+
+    <h2>현재 세팅 <small class="muted">촬영할 때 자동으로 불러와요</small></h2>
+    <div class="card" id="setEd"></div>
+
+    <h2>🚲 핸들 위치</h2>
+    <div class="card" id="barsim"></div>
+
+    <button class="btn big" id="save">저장</button>
+    ${isNew ? '' : '<button class="btn danger ghost" id="delBike">자전거 삭제</button>'}`;
+
+  const geoEd = mountEditor($('#geoEd'), { kind: 'geo', values: bike.geometry || {}, withMemo: false, onChange: () => updBar() });
+  let setEd;
+  const mountSet = (values) => {
+    setEd = mountEditor($('#setEd'), { kind: 'setup', values, posture: $('#bClip').checked ? 'tt' : 'road_comfort', clipOn: $('#bClip').checked, withMemo: false, onChange: () => updBar() });
+  };
+  const updBar = () => {
+    const html = barSimHTML(geoEd.read(), setEd.read());
+    $('#barsim').innerHTML = html || '<p class="muted">지오메트리의 <b>스택·리치·헤드 각도</b>와 세팅의 <b>스템 길이</b>를 넣으면 스템·스페이서 변경 효과를 계산해요.</p>';
+  };
+  mountSet(bike.setup || {});
+  updBar();
+  $('#bClip').onchange = () => { mountSet(setEd.read()); updBar(); };
+
+  const status = $('#geoStatus');
+  const read = async (better) => {
+    const st = store.getSettings();
+    if (!st.apiKey) { status.innerHTML = '<p class="hint warn">설정에서 Claude API 키를 먼저 입력해 주세요. 직접 입력해도 돼요.</p>'; return; }
+    status.innerHTML = `<div class="loading"><span class="spinner"></span> ${better ? '더 정확한 모델(Sonnet)로' : 'AI가'} 표를 읽고 있어요…</div>`;
+    try {
+      const { readGeometry } = await lazy.coach();
+      const r = await readGeometry({ apiKey: st.apiKey, file: lastFile, better });
+      const mySize = $('#bSize').value.trim();
+      status.innerHTML = `
+        <p class="small">${r.model_name ? `<b>${esc(r.model_name)}</b> · ` : ''}${r.sizes.length}개 사이즈를 읽었어요. <b>내 사이즈를 골라 주세요.</b></p>
+        <div class="sizes">${r.sizes.map((z, i) => `<button class="chip-btn ${z.size === mySize ? 'on' : ''}" data-i="${i}">${esc(z.size)}</button>`).join('')}</div>
+        ${r.note ? `<p class="muted small">📝 ${esc(r.note)}</p>` : ''}
+        <p class="muted small">읽은 값은 초록 테두리로 표시돼요. 표와 다르면 직접 고쳐 주세요. ${better ? '' : '<button class="link" id="geoBetter">값이 이상하면 더 정확한 모델로 다시 읽기</button>'}</p>`;
+      const pick = (i) => {
+        const z = r.sizes[i];
+        const patch = {};
+        for (const k of Object.keys(GEO_FIELDS)) if (z[k] != null) patch[k] = z[k];
+        geoEd.fill(patch);
+        if (!$('#bSize').value) $('#bSize').value = z.size;
+        if (!$('#bModel').value && r.model_name) $('#bModel').value = r.model_name;
+        $('.sizes .chip-btn', status).forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === i));
+        // 세팅이 비어 있으면 기본 스템·크랭크를 제안
+        const cur = setEd.read();
+        const p2 = {};
+        if (isEmpty(cur.stem) && z.stemStock != null) p2.stem = z.stemStock;
+        if (isEmpty(cur.crank) && z.crankStock != null) p2.crank = z.crankStock;
+        setEd.fill(p2);
+        updBar();
+        toast(`사이즈 ${z.size} 값을 채웠어요.`);
+      };
+      $('.sizes .chip-btn', status).forEach((b) => b.onclick = () => pick(Number(b.dataset.i)));
+      const auto = r.sizes.findIndex((z) => z.size === mySize);
+      if (auto >= 0) pick(auto);
+      else if (r.sizes.length === 1) pick(0);
+      $('#geoBetter')?.addEventListener('click', () => read(true));
+    } catch (e) {
+      console.error(e);
+      status.innerHTML = `<p class="hint warn">${esc(e.message)}</p>${better ? '' : '<button class="btn small ghost" id="geoBetter">더 정확한 모델로 다시 읽기</button>'}`;
+      $('#geoBetter')?.addEventListener('click', () => read(true));
+    }
+  };
+  $('#geoFile').onchange = (e) => {
+    lastFile = e.target.files[0] || null;
+    e.target.value = '';
+    if (lastFile) read(false);
+  };
+
+  $('#save').onclick = async () => {
+    const name = $('#bName').value.trim();
+    if (!name) { toast('자전거 이름을 입력해 주세요.'); $('#bName').focus(); return; }
+    Object.assign(bike, {
+      name, model: $('#bModel').value.trim(), size: $('#bSize').value.trim(), clipOn: $('#bClip').checked,
+      geometry: geoEd.read(), setup: { ...setEd.read(), memo: '' }, updatedAt: Date.now(),
+    });
+    if (isNew) bike.createdAt = Date.now();
+    const newId = await store.put('bikes', bike);
+    store.saveSettings({ lastBikeId: newId });
+    toast('저장했어요.');
+    location.replace('#/bikes');
+  };
+  $('#delBike')?.addEventListener('click', async () => {
+    if (!confirm(`"${bike.name}"을(를) 삭제할까요? 지난 분석 기록은 그대로 남아요.`)) return;
+    await store.del('bikes', bike.id);
+    toast('삭제했어요.');
+    location.replace('#/bikes');
+  });
+}
+
 // ---------- 설정 ----------
 async function settings() {
   setHeader('설정');
@@ -867,7 +1029,7 @@ function guide() {
     <a class="btn big" href="#/setup">자세 분석 시작</a>`;
 }
 
-const routes = { '': home, setup, capture: captureScreen, result, history: historyScreen, compare, aero: aeroSetup, 'aero-run': aeroRun, settings, guide };
+const routes = { '': home, setup, capture: captureScreen, result, history: historyScreen, compare, aero: aeroSetup, 'aero-run': aeroRun, settings, guide, bikes: bikesScreen, bike: bikeEdit };
 
 // 서비스 워커 (오프라인 · 홈 화면 앱)
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

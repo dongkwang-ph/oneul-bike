@@ -1,6 +1,7 @@
 // 실행: node tests/analysis.test.js
 import { analyzeFrames } from '../js/analysis.js';
-import { simulateSaddle, recommendSaddle } from '../js/sim.js';
+import { simulateSaddle, recommendSaddle, barPosition, barChanges } from '../js/sim.js';
+import { setupLines } from '../js/fields.js';
 import { statusOf } from '../js/references.js';
 import { makeFrames } from './synthetic.js';
 
@@ -46,6 +47,18 @@ check('안장 10mm 올리면 무릎 더 펴짐', up.kneeExt > 140 && up.kneeExt 
 const rec = recommendSaddle(base, 145);
 const after = simulateSaddle(base, rec);
 check('추천값 적용 시 목표 근처', Math.abs(after.kneeExt - 145) < 1, `${rec}mm → ${after.kneeExt.toFixed(1)}`);
+
+// 핸들 위치
+const geo = { stack: 550, reach: 385, headAngle: 73 };
+const bp = barPosition(geo, { stem: 100, spacer: 20, stemAngle: -6 });
+check('핸들 위치 계산', bp && bp.x > 450 && bp.x < 490 && bp.y > 600 && bp.y < 640, bp && `${bp.x.toFixed(0)}/${bp.y.toFixed(0)}`);
+const bc = barChanges(geo, { stem: 100, spacer: 20, stemAngle: -6 });
+const shorter = bc.cases[0];
+check('스템 10mm 짧게 → 핸들 약 10mm 뒤로', shorter.dx <= -9 && shorter.dx >= -10, `${shorter.dx}/${shorter.dy}`);
+const flip = bc.cases[4];
+check('스템 뒤집기 → 핸들 위로', flip.dy > 10, `${flip.dy}mm`);
+check('지오메트리 없으면 계산 안 함', barPosition({}, { stem: 100 }) === null);
+check('세팅 분류 글', setupLines({ saddleHeight: 720, padHeight: 50, memo: 'x' }, 'road_comfort', false).length === 2);
 
 check('기준 판정 good', statusOf('road_comfort', 'kneeExt', 145).status === 'good');
 check('기준 판정 caution', statusOf('road_comfort', 'kneeExt', 137).status === 'caution');

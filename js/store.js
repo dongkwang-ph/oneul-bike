@@ -1,7 +1,7 @@
 // 기록 저장 (IndexedDB) + 설정 (localStorage). 모든 데이터는 이 폰 안에만 저장된다.
 
 const DB_NAME = 'oneul-bike';
-const DB_VER = 1;
+const DB_VER = 2;
 let dbp;
 
 function db() {
@@ -12,6 +12,7 @@ function db() {
         const d = req.result;
         if (!d.objectStoreNames.contains('sessions')) d.createObjectStore('sessions', { keyPath: 'id', autoIncrement: true });
         if (!d.objectStoreNames.contains('practices')) d.createObjectStore('practices', { keyPath: 'id', autoIncrement: true });
+        if (!d.objectStoreNames.contains('bikes')) d.createObjectStore('bikes', { keyPath: 'id', autoIncrement: true });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -50,6 +51,7 @@ const DEFAULTS = {
   autoAI: true,
   modelQuality: 'full',
   cameraId: '',
+  lastBikeId: null,
 };
 
 export function getSettings() {
@@ -75,10 +77,11 @@ async function dataURLToBlob(u) { return (await fetch(u)).blob(); }
 export async function exportAll() {
   const sessions = await all('sessions');
   const practices = await all('practices');
+  const bikes = await all('bikes');
   for (const s of sessions) {
     if (s.images) for (const k of Object.keys(s.images)) if (s.images[k] instanceof Blob) s.images[k] = await blobToDataURL(s.images[k]);
   }
-  return { app: 'oneul-bike', version: 1, exportedAt: Date.now(), sessions, practices };
+  return { app: 'oneul-bike', version: 2, exportedAt: Date.now(), sessions, practices, bikes };
 }
 
 export async function importAll(data) {
@@ -89,5 +92,6 @@ export async function importAll(data) {
     await put('sessions', s); n++;
   }
   for (const p of data.practices || []) { await put('practices', p); n++; }
+  for (const b of data.bikes || []) { await put('bikes', b); n++; }
   return n;
 }
