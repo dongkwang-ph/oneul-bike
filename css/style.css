@@ -227,3 +227,11 @@ body.staging #appFooter { display: none; }
 /* v1.2.1 업데이트 안내 */
 #updBar { position: fixed; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 80; background: var(--accent, #22c55e); color: #04120a; border: 0; border-radius: 999px; padding: .8rem 1.3rem; font: inherit; font-weight: 700; box-shadow: 0 6px 24px rgba(0,0,0,.5); cursor: pointer; max-width: 92vw; }
 body.staging #updBar { display: none; }
+
+/* v1.2.2 지오메트리 캡처 여러 장 */
+.geo-thumbs { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.geo-thumbs:empty { display: none; }
+.geo-thumb { position: relative; width: 84px; height: 84px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #fff; }
+.geo-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.geo-thumb .x { position: absolute; top: 2px; right: 2px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.75); color: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+#geoAdd[hidden], #geoRead[hidden] { display: none; }

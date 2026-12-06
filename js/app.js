@@ -815,7 +815,8 @@ async function bikeEdit(id) {
   setHeader(isNew ? '자전거 등록' : '자전거 수정');
   const bike = isNew ? { name: '', model: '', size: '', clipOn: false, geometry: {}, setup: {} } : await store.get('bikes', Number(id));
   if (!bike) { view.innerHTML = '<p class="card">자전거를 찾을 수 없어요.</p>'; return; }
-  let lastFile = null;
+  let files = [];
+  const MAX_GEO = 5;
 
   view.innerHTML = `
     <div class="card form">
@@ -828,7 +829,10 @@ async function bikeEdit(id) {
     <h2>🔒 프레임 지오메트리 <small class="muted">제조사 표 값 · 바꿀 수 없음</small></h2>
     <div class="card">
       <p class="small">제조사 홈페이지의 <b>사이즈별 지오메트리 표</b>를 캡처해서 올리면 AI가 읽어서 채워 드려요. <span class="muted">(Claude Haiku · 1회 약 1원 이하)</span></p>
-      <label class="btn ghost">📷 지오메트리 표 캡처 올리기<input type="file" accept="image/*" id="geoFile" hidden></label>
+      <p class="muted small">표가 길면 나눠서 캡처해도 돼요. 최대 ${MAX_GEO}장까지 한 번에 읽어요.</p>
+      <div id="geoThumbs" class="geo-thumbs"></div>
+      <label class="btn ghost" id="geoAdd"><span>📷 캡처 사진 고르기</span><input type="file" accept="image/*" id="geoFile" multiple hidden></label>
+      <button class="btn" id="geoRead" hidden></button>
       <div id="geoStatus"></div>
       <div id="geoEd"></div>
     </div>
@@ -862,7 +866,7 @@ async function bikeEdit(id) {
     status.innerHTML = `<div class="loading"><span class="spinner"></span> ${better ? '더 정확한 모델(Sonnet)로' : 'AI가'} 표를 읽고 있어요…</div>`;
     try {
       const { readGeometry } = await lazy.coach();
-      const r = await readGeometry({ apiKey: st.apiKey, file: lastFile, better });
+      const r = await readGeometry({ apiKey: st.apiKey, files, better });
       const mySize = $('#bSize').value.trim();
       status.innerHTML = `
         <p class="small">${r.model_name ? `<b>${esc(r.model_name)}</b> · ` : ''}${r.sizes.length}개 사이즈를 읽었어요. <b>내 사이즈를 골라 주세요.</b></p>
@@ -876,7 +880,7 @@ async function bikeEdit(id) {
         geoEd.fill(patch);
         if (!$('#bSize').value) $('#bSize').value = z.size;
         if (!$('#bModel').value && r.model_name) $('#bModel').value = r.model_name;
-        $('.sizes .chip-btn', status).forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === i));
+        $$('.sizes .chip-btn', status).forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === i));
         // 세팅이 비어 있으면 기본 스템·크랭크를 제안
         const cur = setEd.read();
         const p2 = {};
@@ -886,7 +890,7 @@ async function bikeEdit(id) {
         updBar();
         toast(`사이즈 ${z.size} 값을 채웠어요.`);
       };
-      $('.sizes .chip-btn', status).forEach((b) => b.onclick = () => pick(Number(b.dataset.i)));
+      $$('.sizes .chip-btn', status).forEach((b) => b.onclick = () => pick(Number(b.dataset.i)));
       const auto = r.sizes.findIndex((z) => z.size === mySize);
       if (auto >= 0) pick(auto);
       else if (r.sizes.length === 1) pick(0);
@@ -897,11 +901,29 @@ async function bikeEdit(id) {
       $('#geoBetter')?.addEventListener('click', () => read(true));
     }
   };
-  $('#geoFile').onchange = (e) => {
-    lastFile = e.target.files[0] || null;
-    e.target.value = '';
-    if (lastFile) read(false);
+  const thumbURLs = [];
+  const drawThumbs = () => {
+    thumbURLs.splice(0).forEach((u) => URL.revokeObjectURL(u));
+    $('#geoThumbs').innerHTML = files.map((f, i) => {
+      const u = URL.createObjectURL(f); thumbURLs.push(u);
+      return `<div class="geo-thumb"><img src="${u}" alt="캡처 ${i + 1}"><button class="x" data-x="${i}" aria-label="${i + 1}번째 사진 빼기">×</button></div>`;
+    }).join('');
+    $$('[data-x]', $('#geoThumbs')).forEach((b) => b.onclick = () => { files.splice(Number(b.dataset.x), 1); drawThumbs(); });
+    $('#geoAdd span').textContent = files.length ? '➕ 사진 더 추가' : '📷 캡처 사진 고르기';
+    $('#geoAdd').hidden = files.length >= MAX_GEO;
+    $('#geoRead').hidden = !files.length;
+    $('#geoRead').textContent = `📖 ${files.length}장 AI로 읽기`;
   };
+  $('#geoFile').onchange = (e) => {
+    const picked = [...e.target.files];
+    e.target.value = '';
+    const room = MAX_GEO - files.length;
+    if (picked.length > room) toast(`최대 ${MAX_GEO}장까지예요. ${room}장만 넣었어요.`);
+    files.push(...picked.slice(0, room));
+    drawThumbs();
+  };
+  $('#geoRead').onclick = () => read(false);
+  cleanup = () => thumbURLs.forEach((u) => URL.revokeObjectURL(u));
 
   $('#save').onclick = async () => {
     const name = $('#bName').value.trim();
@@ -1051,11 +1073,23 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdateBar(); });
 }
-async function showUpdateBar() {
+// 저장 공간이 늦게 열릴 때 빈 화면 대신 안내
+window.addEventListener('db-slow', (e) => {
+  if ($('#loadStuck')) return;
+  view.innerHTML = `<div class="card" id="loadStuck">
+    <h2>⏳ 불러오기가 멈췄어요</h2>
+    <p>${e.detail?.blocked
+      ? '다른 곳에 <b>오늘의 자전거</b>가 예전 버전으로 열려 있어요. 최근 앱 목록에서 <b>오늘의 자전거와 크롬을 모두 닫고</b> 다시 열어 주세요.'
+      : '저장된 기록을 여는 데 시간이 걸리고 있어요. 잠시 기다리거나 다시 시도해 주세요.'}</p>
+    <p class="muted small">기록과 자전거 정보는 그대로 남아 있어요.</p>
+    <button class="btn" onclick="location.reload()">다시 시도</button></div>`;
+});
+window.addEventListener('db-replaced', () => showUpdateBar(true));
+async function showUpdateBar(force = false) {
   if ($('#updBar')) return;
   let v = '';
   try { v = (await import(`./version.js?t=${Date.now()}`)).APP_VERSION; } catch {}
-  if (v && v === APP_VERSION) return;
+  if (!force && v && v === APP_VERSION) return;
   const b = document.createElement('button');
   b.id = 'updBar';
   b.textContent = `🔄 새 버전${v ? ' v' + v : ''} 준비됨 · 눌러서 적용`;

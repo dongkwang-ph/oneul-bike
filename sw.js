@@ -1,5 +1,5 @@
 // 서비스 워커: 앱 파일은 "네트워크 우선"(업데이트 즉시 반영), 외부 라이브러리·모델은 "캐시 우선"
-const VERSION = 'oneul-bike-v4';
+const VERSION = 'oneul-bike-v5';
 const SHELL = [
   './', './index.html', './css/style.css', './manifest.webmanifest',
   './js/app.js', './js/analysis.js', './js/references.js', './js/sim.js', './js/store.js',

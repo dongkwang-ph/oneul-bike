@@ -8,14 +8,25 @@ function db() {
   if (!dbp) {
     dbp = new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VER);
+      let done = false, blocked = false;
+      // 다른 창(예전 버전)이 저장 공간을 잡고 있으면 알리기
+      req.onblocked = () => { blocked = true; window.dispatchEvent(new CustomEvent('db-slow', { detail: { blocked } })); };
+      setTimeout(() => { if (!done) window.dispatchEvent(new CustomEvent('db-slow', { detail: { blocked } })); }, 5000);
       req.onupgradeneeded = () => {
         const d = req.result;
         if (!d.objectStoreNames.contains('sessions')) d.createObjectStore('sessions', { keyPath: 'id', autoIncrement: true });
         if (!d.objectStoreNames.contains('practices')) d.createObjectStore('practices', { keyPath: 'id', autoIncrement: true });
         if (!d.objectStoreNames.contains('bikes')) d.createObjectStore('bikes', { keyPath: 'id', autoIncrement: true });
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        done = true;
+        const d = req.result;
+        // 새 버전이 저장 공간 구조를 바꾸려 하면 이 창은 연결을 놓고 새로고침 안내
+        d.onversionchange = () => { d.close(); dbp = null; window.dispatchEvent(new Event('db-replaced')); };
+        window.dispatchEvent(new Event('db-ready'));
+        resolve(d);
+      };
+      req.onerror = () => { done = true; dbp = null; reject(req.error); };
     });
   }
   return dbp;

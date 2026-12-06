@@ -222,7 +222,8 @@ const GEO_SCHEMA = {
   },
 };
 
-const GEO_PROMPT = `이 이미지는 자전거 제조사의 사이즈별 지오메트리 표입니다. 모든 사이즈 열의 값을 읽어 주세요.
+const GEO_PROMPT = `이 이미지(여러 장일 수 있음)는 자전거 제조사의 사이즈별 지오메트리 표입니다. 모든 사이즈 열의 값을 읽어 주세요.
+여러 장이면 같은 표를 나눠 캡처한 것입니다. 사이즈 이름으로 맞춰 하나의 표로 합치세요. 같은 값이 여러 장에 있으면 더 선명한 쪽을 쓰고, 서로 다르면 note에 적으세요.
 항목: ${GEO_KEYS.map((k) => `${k}=${GEO_FIELDS[k].label}(${GEO_FIELDS[k].tip})`).join('; ')}
 규칙:
 - 길이는 mm, 각도는 도(°) 숫자로. cm나 inch로 적혀 있으면 mm로 변환하고 note에 적으세요.
@@ -242,7 +243,9 @@ async function toJpegB64(file, maxSide = 1568) {
   return blobToB64(blob);
 }
 
-export async function readGeometry({ apiKey, file, better = false }) {
+export async function readGeometry({ apiKey, files, file, better = false }) {
+  const list = (files || [file]).filter(Boolean);
+  if (!list.length) throw new CoachError('캡처 사진을 먼저 골라 주세요.');
   if (!apiKey) throw new CoachError('설정에서 Claude API 키를 먼저 입력해 주세요.');
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
   const model = better ? GEO_MODELS.better : GEO_MODELS.cheap;
@@ -250,7 +253,7 @@ export async function readGeometry({ apiKey, file, better = false }) {
     model,
     max_tokens: 8000,
     messages: [{ role: 'user', content: [
-      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await toJpegB64(file) } },
+      ...(await Promise.all(list.map(async (f) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await toJpegB64(f) } })))),
       { type: 'text', text: GEO_PROMPT },
     ] }],
     output_config: { effort: better ? 'medium' : 'low', format: { type: 'json_schema', schema: GEO_SCHEMA } },
