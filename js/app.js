@@ -4,6 +4,7 @@ import { analyzeFrames, ballOfFoot, torsoAngle } from './analysis.js';
 import { simulateSaddle, recommendSaddle, lemondSaddleHeightMm, barChanges } from './sim.js';
 import { SETUP_FIELDS, GEO_FIELDS, CATS, isEmpty } from './fields.js';
 import { mountEditor, setupSummaryHTML } from './bikeui.js';
+import { PEDALS, SYMPTOMS, FOOT_FIELDS, SOLE_TIPS, soleSVG, guideSteps, cleatLabel, isReplaceDue, monthsSince, shoeChanges } from './cleat.js';
 import * as store from './store.js';
 import { openCamera, openFile, stopStream, keepAwake, say, setVoice, unlockVoice, listCameras } from './media.js';
 import { renderKeyframe, renderTrajectory, thumb, tag } from './draw.js';
@@ -23,7 +24,7 @@ const urls = new Set();
 const objURL = (blob) => { const u = URL.createObjectURL(blob); urls.add(u); return u; };
 
 // lazy: 무거운 모듈은 필요할 때만 불러온다
-const lazy = { pose: () => import('./pose.js'), capture: () => import('./capture.js'), aero: () => import('./aero.js'), coach: () => import('./coach.js') };
+const lazy = { pose: () => import('./pose.js'), capture: () => import('./capture.js'), ride: () => import('./ride.js'), ridecore: () => import('./ridecore.js'), coach: () => import('./coach.js') };
 
 // ---------- 공통 ----------
 function toast(msg, ms = 2600) {
@@ -81,6 +82,7 @@ async function home() {
   const st = store.getSettings();
   const sessions = await store.all('sessions');
   const last = sessions[0];
+  const due = (await store.all('shoes')).filter((s) => isReplaceDue(s));
   view.innerHTML = `
     <section class="hero">
       <h1>오늘의 자전거</h1>
@@ -88,10 +90,12 @@ async function home() {
     </section>
     ${!st.apiKey ? `<a class="notice" href="#/settings">⚠️ AI 코치를 쓰려면 <b>설정</b>에서 Claude API 키를 입력해 주세요.</a>` : ''}
     ${!st.heightCm ? `<a class="notice" href="#/settings">📏 <b>설정</b>에서 키·인심을 입력하면 cm 단위 분석과 안장 시뮬레이션을 쓸 수 있어요.</a>` : ''}
+    ${due.map((s) => `<a class="notice" href="#/shoe/${s.id}">👟 <b>${esc(s.name)}</b> 클릿을 ${Math.floor(monthsSince(s.installedAt))}개월째 쓰고 있어요. 닳았는지 확인해 보세요.</a>`).join('')}
     <div class="menu">
       <a class="menu-item primary" href="#/setup"><span class="ico">📷</span><b>자세 분석</b><small>측면 촬영 → 각도 측정 → AI 교정 조언</small></a>
-      <a class="menu-item" href="#/aero"><span class="ico">🏁</span><b>에어로 자세 연습</b><small>TT 자세 유지 실시간 음성 코칭</small></a>
+      <a class="menu-item" href="#/ride"><span class="ico">🎯</span><b>라이딩 자세 점검</b><small>잘 타고 있는지 실시간 음성 코칭 · 로드 · TT</small></a>
       <a class="menu-item" href="#/bikes"><span class="ico">🚲</span><b>내 자전거</b><small>지오메트리 · 현재 세팅 · 핸들 위치</small></a>
+      <a class="menu-item" href="#/cleat"><span class="ico">👟</span><b>클릿</b><small>장착 가이드 · 내 신발 · 교체 알림</small></a>
       <a class="menu-item" href="#/history"><span class="ico">📈</span><b>기록 · 비교</b><small>이전 분석 비교, 피로 비교, 변화 그래프</small></a>
       <a class="menu-item" href="#/guide"><span class="ico">🧭</span><b>촬영 가이드</b><small>카메라 위치 · TV 미러링 · 폴드 플렉스 모드</small></a>
       <a class="menu-item" href="#/settings"><span class="ico">⚙️</span><b>설정</b><small>API 키 · 신체 정보 · 음성 · 백업</small></a>
@@ -125,6 +129,8 @@ async function setup() {
   const st = store.getSettings();
   const sessions = await store.all('sessions');
   const bikes = await store.all('bikes');
+  const shoes = await store.all('shoes');
+  let shoeId = pending?.shoeId !== undefined ? pending.shoeId : (shoes.some((x) => x.id === st.lastShoeId) ? st.lastShoeId : shoes[0]?.id ?? null);
   let bikeId = pending?.bikeId ?? (bikes.some((b) => b.id === st.lastBikeId) ? st.lastBikeId : bikes[0]?.id ?? null);
   let posture = pending?.posture || sessions[0]?.posture || 'road_comfort';
   let tag_ = 'normal';
@@ -151,6 +157,8 @@ async function setup() {
         <a class="chip-btn" href="#/bikes">관리</a></div>
         ${b ? `<p class="hint">${b.size ? '사이즈 ' + esc(b.size) + ' · ' : ''}${b.clipOn ? '클립온 에어로바 사용 · ' : ''}지오메트리 ${hasGeo ? '입력됨 ✅' : '없음'}</p>` : ''}`
         : '<a class="notice" href="#/bike/new">🚲 <b>내 자전거</b>를 등록하면 지오메트리와 세팅을 자동으로 불러오고, AI가 더 구체적으로 조언해요. (눌러서 등록)</a>'}
+      ${shoes.length ? `<div class="bike-pick"><span class="muted small">👟 신발</span>${shoes.map((x) => `<button class="chip-btn ${x.id === shoeId ? 'on' : ''}" data-sh="${x.id}">${esc(x.name)}</button>`).join('')}<button class="chip-btn ${shoeId == null ? 'on' : ''}" data-sh="">선택 안 함</button></div>`
+        : '<p class="hint">👟 <a href="#/shoe/new">신발·클릿</a>을 등록하면 AI가 클릿 위치도 함께 봐요.</p>'}
       <h2>2. 자세 유형</h2>
       <div class="choices">
         ${Object.entries(POSTURES).map(([k, p]) => `<button class="choice ${k === posture ? 'on' : ''}" data-p="${k}"><b>${p.label}</b><small>${p.desc}</small></button>`).join('')}
@@ -176,6 +184,7 @@ async function setup() {
     editor = mountEditor($('#setupEd'), { kind: 'setup', values: formCache || initialSetup(), posture, clipOn: !!b?.clipOn });
     const keep = () => { formCache = editor.read(); };
     $$('[data-b]').forEach((x) => x.onclick = () => { bikeId = Number(x.dataset.b); formCache = null; draw(); });
+    $$('[data-sh]').forEach((x) => x.onclick = () => { keep(); shoeId = x.dataset.sh ? Number(x.dataset.sh) : null; draw(); });
     $$('[data-p]').forEach((x) => x.onclick = () => { keep(); posture = x.dataset.p; draw(); });
     $$('[data-t]').forEach((x) => x.onclick = () => { keep(); tag_ = x.dataset.t; draw(); });
     $$('[data-s]').forEach((x) => x.onclick = () => { keep(); source = x.dataset.s; draw(); });
@@ -190,7 +199,8 @@ async function setup() {
         await store.put('bikes', bk);
         store.saveSettings({ lastBikeId: bk.id });
       }
-      pending = { posture, tag: tag_, setup: setupVals, source, file, bikeId: bk?.id ?? null };
+      if (shoeId != null) store.saveSettings({ lastShoeId: shoeId });
+      pending = { posture, tag: tag_, setup: setupVals, source, file, bikeId: bk?.id ?? null, shoeId };
       nav('capture');
     };
   };
@@ -210,11 +220,13 @@ function stageHTML(extra = '') {
   </div>`;
 }
 
+// 전체 화면·화면 켜짐 요청이 응답 없이 멈춰도 1.5초 뒤엔 넘어간다
+const atMost = (p, ms = 1500) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
 async function enterStage() {
   document.body.classList.add('staging');
-  try { await document.documentElement.requestFullscreen?.(); } catch { /* 무시 */ }
-  try { await screen.orientation?.lock?.('landscape'); } catch { /* 무시 */ }
-  await keepAwake(true);
+  await atMost(document.documentElement.requestFullscreen?.());
+  await atMost(screen.orientation?.lock?.('landscape'));
+  await atMost(keepAwake(true));
 }
 async function leaveStage() {
   document.body.classList.remove('staging');
@@ -347,10 +359,13 @@ async function processRecording(rec, job, st) {
 
   const bk = job.bikeId != null ? await store.get('bikes', job.bikeId) : null;
   const bikeSnap = bk ? { name: bk.name, model: bk.model, size: bk.size, clipOn: !!bk.clipOn, geometry: bk.geometry || {} } : null;
+  const sh = job.shoeId != null ? await store.get('shoes', job.shoeId) : null;
+  const shoeSnap = sh ? { name: sh.name, pedal: sh.pedal, float: sh.float, left: sh.left, right: sh.right, installedAt: sh.installedAt, symptoms: sh.symptoms, memo: sh.memo } : null;
   const session = {
     createdAt: Date.now(),
     posture: P, tag: job.tag, setup: job.setup, source: job.source,
     bikeId: job.bikeId ?? null, bike: bikeSnap,
+    shoeId: job.shoeId ?? null, shoe: shoeSnap,
     side: r.side, cadence: r.cadence, cycles: r.cycles,
     metrics: r.metrics, pxPerCm: r.pxPerCm, seg: r.seg,
     warnings: r.warnings, quality: r.quality,
@@ -482,6 +497,7 @@ function renderSetupBox(s) {
   const clipOn = !!s.bike?.clipOn;
   const show = () => {
     box.innerHTML = `${s.bike?.name ? `<p class="small muted">🚲 ${esc(s.bike.name)}${s.bike.size ? ' · ' + esc(s.bike.size) : ''}${clipOn ? ' · 클립온' : ''}</p>` : ''}
+      ${s.shoe ? `<p class="small muted">👟 ${esc(s.shoe.name)} · ${esc(cleatLabel(s.shoe))}</p>` : ''}
       ${setupSummaryHTML(s.setup, s.posture, clipOn)}
       <button class="btn small ghost" id="editSetup">그림 보며 수정</button>`;
     $('#editSetup').onclick = edit;
@@ -605,7 +621,9 @@ async function historyScreen() {
       ${filter === 'all' && sessions.length >= 2 ? '<p class="hint">자세 유형을 고르면 각도 변화 그래프를 볼 수 있어요.</p>' : ''}
       <h2>자세 분석 기록 (${list.length})</h2>
       ${list.length ? list.map(sessionCard).join('') : '<p class="card muted">아직 기록이 없어요. <a href="#/setup">자세 분석</a>을 시작해 보세요.</p>'}
-      ${practices.length ? `<h2>🏁 에어로 연습 기록</h2>${practices.map((p) => `<div class="card small">${dateStr(p.createdAt)} · ${Math.round(p.durationS / 60)}분 ${p.durationS % 60}초 · 자세 유지 <b>${p.inPct}%</b> · 평균 상체 ${fmt(p.torsoAvg, 0)}° · 알림 ${p.alerts}회</div>`).join('')}` : ''}`;
+      ${practices.length ? `<h2>🎯 라이딩 자세 점검 기록</h2>${practices.map((p) => p.kind === 'ride'
+        ? `<a class="card link-card small" href="#/ride-result/${p.id}">${dateStr(p.createdAt)} · ${POSTURES[p.posture]?.short || ''} · ${Math.floor(p.durationS / 60)}분 · 좋은 자세 <b>${p.goodPct}%</b> · 알림 ${p.totalAlerts}회 ›</a>`
+        : `<div class="card small">🏁 ${dateStr(p.createdAt)} · 에어로 연습 ${Math.round(p.durationS / 60)}분 ${p.durationS % 60}초 · 자세 유지 <b>${p.inPct}%</b> · 평균 상체 ${fmt(p.torsoAvg, 0)}° · 알림 ${p.alerts}회</div>`).join('')}` : ''}`;
     $$('[data-f]').forEach((b) => b.onclick = () => { filter = b.dataset.f; draw(); });
     $$('.sess', view).forEach((a, i) => { const s = list[i]; if (s?.images?.thumb) $('img', a).src = objURL(s.images.thumb); });
   };
@@ -698,45 +716,60 @@ async function compare(aId, bId) {
   draw();
 }
 
-// ---------- 에어로 연습 ----------
-let aeroOpts = { mode: 'calibrate', minutes: 5 };
-async function aeroSetup() {
-  setHeader('에어로 자세 연습');
+// ---------- 라이딩 자세 점검 (에어로 연습 포함) ----------
+const RIDE_DEFAULT = { posture: 'road_comfort', mode: 'calibrate', minutes: 20, saver: true };
+let rideOpts = null;
+async function rideSetup(preset) {
+  setHeader('라이딩 자세 점검');
+  const st = store.getSettings();
+  rideOpts = rideOpts || { ...RIDE_DEFAULT, ...(st.rideOpts || {}) };
+  if (preset === 'tt') rideOpts.posture = 'tt';
+  const { issuesFor, ISSUES } = await lazy.ridecore();
   const draw = () => {
+    const tt = rideOpts.posture === 'tt';
     view.innerHTML = `
-      <p>TT바에 팔을 올린 에어로 자세를 얼마나 잘 유지하는지 실시간으로 확인해요. 상체나 머리가 들리면 음성으로 알려줘요.</p>
-      <h2>기준 자세</h2>
+      <p>자전거 세팅은 맞다고 보고, <b>내가 잘 타고 있는지</b>를 실시간으로 봐요. 처음 15초 자세를 기준으로 삼고, 흐트러지면 음성으로 알려줘요.</p>
+      <h2>자세 유형</h2>
+      <div class="choices">${Object.entries(POSTURES).map(([k, p]) => `<button class="choice ${k === rideOpts.posture ? 'on' : ''}" data-p="${k}"><b>${p.label}</b><small>${p.desc}</small></button>`).join('')}</div>
+      ${tt ? `<h2>기준 자세</h2>
       <div class="choices">
-        <button class="choice ${aeroOpts.mode === 'calibrate' ? 'on' : ''}" data-m="calibrate"><b>내 자세를 기준으로 (추천)</b><small>시작 후 5초 동안 가장 좋은 에어로 자세를 잡으면 그걸 기준으로 삼아요.</small></button>
-        <button class="choice ${aeroOpts.mode === 'fixed' ? 'on' : ''}" data-m="fixed"><b>일반 TT 기준</b><small>상체 25° 이하 유지</small></button>
-      </div>
-      <h2>연습 시간</h2>
-      <div class="chips">${[1, 3, 5, 10, 20, 0].map((m) => `<button class="chip-btn ${aeroOpts.minutes === m ? 'on' : ''}" data-min="${m}">${m ? m + '분' : '제한 없음'}</button>`).join('')}</div>
-      <p class="hint">카메라는 자세 분석과 똑같이 측면에 두세요. 화면은 TV로 미러링하면 보기 편해요.</p>
-      <button class="btn big" id="go">연습 시작</button>`;
-    $$('[data-m]').forEach((b) => b.onclick = () => { aeroOpts.mode = b.dataset.m; draw(); });
-    $$('[data-min]').forEach((b) => b.onclick = () => { aeroOpts.minutes = Number(b.dataset.min); draw(); });
-    $('#go').onclick = () => { unlockVoice(); nav('aero-run'); };
+        <button class="choice ${rideOpts.mode !== 'fixed' ? 'on' : ''}" data-m="calibrate"><b>내 자세를 기준으로 (추천)</b><small>처음 15초 동안 가장 좋은 에어로 자세를 잡으면 그걸 기준으로 삼아요.</small></button>
+        <button class="choice ${rideOpts.mode === 'fixed' ? 'on' : ''}" data-m="fixed"><b>일반 TT 기준</b><small>상체 25° 이하 · 머리 높이 고정 기준</small></button>
+      </div>` : ''}
+      <h2>보는 항목</h2>
+      <div class="issue-list">${issuesFor(rideOpts.posture).map((k) => `<span class="ichip">${ISSUES[k].icon} ${ISSUES[k].label}</span>`).join('')}</div>
+      <h2>시간</h2>
+      <div class="chips">${[5, 10, 20, 30, 60, 0].map((m) => `<button class="chip-btn ${rideOpts.minutes === m ? 'on' : ''}" data-min="${m}">${m ? m + '분' : '제한 없음'}</button>`).join('')}</div>
+      <label class="check-line"><input type="checkbox" id="saver" ${rideOpts.saver ? 'checked' : ''}> 절약 모드 <small class="muted">(초당 15번만 인식 · 폰 발열·배터리 줄임 · 추천)</small></label>
+      <p class="hint">카메라는 자세 분석과 똑같이 <b>측면</b>에 두세요. 오래 할 땐 <b>충전기를 연결</b>하고, 화면은 TV로 미러링하면 보기 편해요.${!st.heightCm ? ' 설정에서 키를 입력하면 cm 값이 정확해져요.' : ''}${!st.voice ? ' <b>음성 알림이 꺼져 있어요</b> (설정에서 켤 수 있어요).' : ''}</p>
+      <button class="btn big" id="go">점검 시작</button>`;
+    const save = () => store.saveSettings({ rideOpts });
+    $$('[data-p]').forEach((b) => b.onclick = () => { rideOpts.posture = b.dataset.p; save(); draw(); });
+    $$('[data-m]').forEach((b) => b.onclick = () => { rideOpts.mode = b.dataset.m; save(); draw(); });
+    $$('[data-min]').forEach((b) => b.onclick = () => { rideOpts.minutes = Number(b.dataset.min); save(); draw(); });
+    $('#saver').onchange = (e) => { rideOpts.saver = e.target.checked; save(); };
+    $('#go').onclick = () => { unlockVoice(); save(); nav('ride-run'); };
   };
   draw();
 }
 
-async function aeroRun() {
+async function rideRun() {
   const st = store.getSettings();
+  if (!rideOpts) rideOpts = { ...RIDE_DEFAULT, ...(st.rideOpts || {}) };
   setVoice(st.voice);
-  setHeader('에어로 연습');
+  setHeader('라이딩 자세 점검');
   view.innerHTML = stageHTML(`<div class="hud" id="hud" hidden>
-      <div><small>상체</small><b id="hT">–</b></div>
-      <div><small>머리</small><b id="hH">–</b></div>
-      <div><small>자세 유지</small><b id="hP">–</b></div>
+      <div><small>케이던스</small><b id="hC">–</b></div>
+      <div><small>좋은 자세</small><b id="hP">–</b></div>
       <div><small>시간</small><b id="hTime">–</b></div>
-    </div>`);
+    </div>
+    <div class="issue-row" id="issueRow" hidden></div>`);
   const video = $('.stage video'), canvas = $('.stage canvas'), banner = $('#banner'), btns = $('#stageBtns'), count = $('#count');
   let stream = null, pr = null;
   cleanup = async () => { pr?.cancel(); stopStream(stream); await leaveStage(); };
   await enterStage();
   banner.textContent = '자세 인식 AI 불러오는 중…';
-  const [{ loadPose }, { AeroPractice }] = await Promise.all([lazy.pose(), lazy.aero()]);
+  const [{ loadPose }, { RideCheck }, { ISSUES, issuesFor }] = await Promise.all([lazy.pose(), lazy.ride(), lazy.ridecore()]);
   let landmarker;
   try {
     landmarker = await loadPose(st.modelQuality);
@@ -747,47 +780,288 @@ async function aeroRun() {
     return;
   }
   btns.innerHTML = '<button class="btn ghost" id="stop">종료</button>';
-  const hud = $('#hud');
+  const hud = $('#hud'), row = $('#issueRow');
   hud.hidden = false;
+  const watch = issuesFor(rideOpts.posture);
+  row.innerHTML = watch.map((k) => `<span data-i="${k}">${ISSUES[k].icon} ${ISSUES[k].label}</span>`).join('');
   const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
-  pr = new AeroPractice({
-    video, canvas, landmarker, minutes: aeroOpts.minutes,
-    target: aeroOpts.mode === 'calibrate' ? { mode: 'calibrate' } : { mode: 'fixed', torsoMax: 25, headMax: 35 },
+  pr = new RideCheck({
+    video, canvas, landmarker, posture: rideOpts.posture, mode: rideOpts.mode, minutes: rideOpts.minutes, saver: rideOpts.saver, heightCm: st.heightCm,
     onUpdate: (u) => {
-      if (u.missing) { banner.textContent = '몸이 잘 보이지 않아요. 카메라 위치를 확인해 주세요.'; banner.className = 'banner'; return; }
-      $('#hT').textContent = u.torso != null ? Math.round(u.torso) + '°' : '–';
-      $('#hH').textContent = u.head != null ? Math.round(u.head) + '%' : '–';
+      if (u.cadence) $('#hC').textContent = Math.round(u.cadence);
       if (u.phase === 'calibrating') {
-        count.hidden = false; count.textContent = u.left;
-        banner.textContent = '가장 좋은 에어로 자세를 유지해 주세요'; banner.className = 'banner ok';
+        if (u.missing) { banner.textContent = '몸이 잘 보이지 않아요. 카메라 위치를 확인해 주세요.'; banner.className = 'banner'; return; }
+        count.hidden = !u.calibLeft; count.textContent = u.calibLeft;
+        banner.textContent = u.calibLeft ? '평소 좋은 자세로 편하게 페달을 돌려 주세요 · 기준 자세 잡는 중' : `페달을 계속 돌려 주세요 · 기준 잡는 중 (${u.calibCycles}바퀴)`;
+        banner.className = 'banner ok';
         return;
       }
       count.hidden = true;
-      $('#hP').textContent = Math.round(u.pct) + '%';
+      row.hidden = false;
+      $('#hP').textContent = u.goodPct != null ? Math.round(u.goodPct) + '%' : '–';
       $('#hTime').textContent = u.left != null ? mmss(u.left) : mmss(u.elapsed);
-      banner.textContent = u.inPos ? `좋아요! 자세 유지 중 (상체 기준 ${Math.round(u.target.torsoMax)}° 이하)` : !u.torsoOk ? '상체가 들렸어요 ⬇️' : '머리가 들렸어요 ⬇️';
-      banner.className = 'banner ' + (u.inPos ? 'ok' : 'err');
+      $$('span', row).forEach((s) => s.classList.toggle('bad', u.active.includes(s.dataset.i)));
+      if (u.missing) { banner.textContent = '몸이 잘 보이지 않아요. 카메라 위치를 확인해 주세요.'; banner.className = 'banner'; return; }
+      if (u.paused) { banner.textContent = '페달을 멈췄어요 · 다시 돌리면 이어서 점검해요'; banner.className = 'banner'; return; }
+      banner.textContent = u.active.length ? `${ISSUES[u.active[0]].icon} ${ISSUES[u.active[0]].label}` : '좋아요! 좋은 자세 유지 중';
+      banner.className = 'banner ' + (u.active.length ? 'err' : 'ok');
     },
     onDone: async (sum) => {
       stopStream(stream); stream = null;
-      const rec = { createdAt: Date.now(), ...sum };
-      await store.put('practices', rec);
-      await leaveStage();
-      view.innerHTML = `<div class="card center">
-        <h2>🏁 연습 완료</h2>
-        <div class="simout">
-          <div><small>시간</small><b>${Math.floor(sum.durationS / 60)}분 ${sum.durationS % 60}초</b></div>
-          <div><small>자세 유지</small><b>${sum.inPct}%</b></div>
-          <div><small>평균 상체</small><b>${fmt(sum.torsoAvg, 0)}°</b></div>
-          <div><small>알림</small><b>${sum.alerts}회</b></div>
-        </div>
-        ${sum.target?.baseTorso != null ? `<p class="muted">기준 자세: 상체 ${fmt(sum.target.baseTorso, 0)}°</p>` : ''}
-        <a class="btn" href="#/aero">다시 연습</a> <a class="btn ghost" href="#/">처음으로</a></div>`;
       cleanup = null;
+      await leaveStage();
+      if (sum.cycles < 3) {
+        view.innerHTML = `<div class="card center"><h2>기록할 만큼 타지 않았어요</h2>
+          <p class="muted">기준 자세를 잡은 뒤 페달을 계속 돌려야 점검 결과가 나와요.</p>
+          <a class="btn" href="#/ride">다시 점검</a> <a class="btn ghost" href="#/">처음으로</a></div>`;
+        return;
+      }
+      const id = await store.put('practices', { createdAt: Date.now(), ...sum });
+      location.replace('#/ride-result/' + id);
     },
   });
   $('#stop').onclick = () => pr.finish();
   pr.start();
+}
+
+function rideTimelineSVG(tl) {
+  if (!tl?.length) return '';
+  const W = 600, H = 150, pad = 24, n = tl.length, bw = (W - pad) / n;
+  const bars = tl.map((b, i) => {
+    const v = b.goodPct ?? 0, h = Math.max(3, ((H - 30) * v) / 100);
+    const c = v >= 85 ? STATUS_COLOR.good : v >= 60 ? STATUS_COLOR.caution : STATUS_COLOR.warn;
+    return `<rect x="${pad + i * bw + 1}" y="${H - 18 - h}" width="${Math.max(1, bw - 2)}" height="${h}" fill="${c}" rx="2"><title>${fmt(b.min, 1)}분~ · 좋은 자세 ${v}%</title></rect>`;
+  }).join('');
+  const step = Math.max(1, Math.ceil(n / 8));
+  const labels = tl.map((b, i) => (i % step ? '' : `<text x="${pad + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${Math.round(b.min)}분</text>`)).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="ride-tl" role="img" aria-label="30초마다 좋은 자세 비율">
+    <line x1="${pad}" x2="${W}" y1="${H - 18 - (H - 30) * 0.85}" y2="${H - 18 - (H - 30) * 0.85}" class="ref"/>
+    <text x="0" y="${H - 18 - (H - 30) * 0.85 + 4}" class="reft">85</text>
+    ${bars}${labels}</svg>`;
+}
+
+async function rideResult(id) {
+  setHeader('라이딩 자세 점검 결과');
+  const r = await store.get('practices', Number(id));
+  if (!r || r.kind !== 'ride') { view.innerHTML = '<p class="card">기록을 찾을 수 없어요.</p>'; return; }
+  const { ISSUES, CYCLE_METRICS } = await lazy.ridecore();
+  const st = store.getSettings();
+  const mm = (s) => `${Math.floor(s / 60)}분 ${s % 60}초`;
+  const cad = r.early?.cadence ?? r.base?.cadence;
+  const verdict = r.firstDropMin != null
+    ? `⏱️ 시작 후 약 <b>${Math.max(1, Math.round(r.firstDropMin))}분</b>부터 자세가 흐트러지기 시작했어요.`
+    : r.goodPct >= 85 ? '👍 끝까지 좋은 자세를 잘 유지했어요.' : '🙂 중간중간 자세가 흐트러졌어요. 아래 항목을 확인해 보세요.';
+  const rows = Object.entries(CYCLE_METRICS).filter(([k]) => [r.base?.[k], r.early?.[k], r.late?.[k]].some((v) => v != null));
+  view.innerHTML = `
+    <p class="muted small">${dateStr(r.createdAt)} · ${POSTURES[r.posture]?.label || ''}${r.mode === 'fixed' ? ' · 일반 TT 기준' : ' · 내 자세 기준'}</p>
+    <div class="simout">
+      <div><small>점검 시간</small><b>${mm(r.durationS)}</b></div>
+      <div><small>좋은 자세</small><b style="color:${r.goodPct >= 85 ? STATUS_COLOR.good : r.goodPct >= 60 ? STATUS_COLOR.caution : STATUS_COLOR.warn}">${r.goodPct}%</b></div>
+      <div><small>음성 알림</small><b>${r.totalAlerts}회</b></div>
+      <div><small>케이던스</small><b>${fmt(cad, 0)}rpm</b></div>
+    </div>
+    <p class="card">${verdict}</p>
+    <h2>항목별</h2>
+    <div class="card"><table class="rtable"><thead><tr><th>항목</th><th>흐트러진 비율</th><th>알림</th></tr></thead><tbody>
+      ${r.watch.map((k) => { const pct = r.cycles ? Math.round((r.issueCycles[k] / r.cycles) * 100) : 0; return `<tr><td>${ISSUES[k].icon} ${ISSUES[k].label}</td><td><span class="pct" style="--c:${pct <= 10 ? STATUS_COLOR.good : pct <= 30 ? STATUS_COLOR.caution : STATUS_COLOR.warn}">${pct}%</span></td><td>${r.alerts[k] || 0}회</td></tr>`; }).join('')}
+    </tbody></table></div>
+    <h2>30초마다 좋은 자세 비율</h2>
+    <div class="card">${rideTimelineSVG(r.timeline)}<p class="muted small">초록 85% 이상 · 주황 60~85% · 빨강 60% 미만</p></div>
+    <h2>기준 · 초반 · 후반</h2>
+    <div class="card"><table class="rtable"><thead><tr><th>지표</th><th>기준</th><th>초반</th><th>후반</th></tr></thead><tbody>
+      ${rows.map(([k, m]) => `<tr><td>${m.label}</td><td>${fmt(r.base?.[k], m.d)}</td><td>${fmt(r.early?.[k], m.d)}</td><td>${fmt(r.late?.[k], m.d)}<small class="muted">${m.unit}</small></td></tr>`).join('')}
+    </tbody></table>
+    ${!r.heightKnown ? '<p class="muted small">키를 입력하지 않아 cm 값은 키 170cm로 가정했어요.</p>' : ''}</div>
+    <h2>🤖 AI 코치</h2>
+    <div class="card" id="rideAI"></div>
+    <a class="btn" href="#/ride">다시 점검</a> <a class="btn ghost" href="#/history">기록 보기</a>`;
+  renderRideAI(r, st);
+}
+
+function renderRideAI(r, st, state = {}) {
+  const box = $('#rideAI');
+  if (!box) return;
+  if (state.loading) { box.innerHTML = '<div class="loading"><span class="spinner"></span> AI가 점검 결과를 보고 있어요…</div>'; return; }
+  if (state.error) {
+    box.innerHTML = `<p class="hint warn">${esc(state.error)}</p><button class="btn" id="raBtn">다시 시도</button>`;
+    $('#raBtn').onclick = () => runRideAI(r);
+    return;
+  }
+  const a = r.ai;
+  if (!a) {
+    box.innerHTML = `<p>점검 수치(사진 없이 숫자만)를 Claude에게 보내 습관 교정 조언을 받아요. <span class="muted small">(1회 약 수십 원)</span></p>
+      <button class="btn" id="raBtn">AI 코치 조언 받기</button>${!st.apiKey ? ' <a class="btn ghost" href="#/settings">API 키 입력</a>' : ''}`;
+    $('#raBtn').onclick = () => runRideAI(r);
+    return;
+  }
+  box.innerHTML = `<p class="summary">${esc(a.summary)}</p>
+    ${a.improvements?.length ? `<h3>고칠 점</h3><ol class="adj">${a.improvements.map((x) => `<li><b>${esc(x.title)}</b><br><small>${esc(x.detail)}</small>${x.drill ? `<br><small>🏋️ ${esc(x.drill)}</small>` : ''}</li>`).join('')}</ol>` : ''}
+    ${a.good_points?.length ? `<h3>잘하고 있는 점</h3><ul>${a.good_points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${a.next_focus ? `<h3>다음 점검 때 집중할 것</h3><p>${esc(a.next_focus)}</p>` : ''}
+    ${a.caution ? `<p class="muted small">⚠️ ${esc(a.caution)}</p>` : ''}
+    <p class="muted small">분석 모델: ${esc(a.model || '')} · <button class="link" id="raAgain">다시 분석</button></p>`;
+  $('#raAgain').onclick = () => runRideAI(r);
+}
+
+async function runRideAI(r) {
+  const st = store.getSettings();
+  if (!st.apiKey) return renderRideAI(r, st, { error: '설정에서 Claude API 키를 먼저 입력해 주세요.' });
+  renderRideAI(r, st, { loading: true });
+  try {
+    const { askRideCoach } = await lazy.coach();
+    const prev = (await store.all('practices')).find((p) => p.kind === 'ride' && p.posture === r.posture && p.createdAt < r.createdAt) || null;
+    r.ai = await askRideCoach({ apiKey: st.apiKey, model: st.model, record: r, prev, settings: st });
+    await store.put('practices', r);
+    renderRideAI(r, st);
+  } catch (e) {
+    console.error(e);
+    renderRideAI(r, st, { error: e.message });
+  }
+}
+
+// ---------- 클릿 ----------
+let cleatPedal = null;
+const todayStr = () => new Date().toLocaleDateString('sv-SE');
+
+function shoeCard(s) {
+  const mo = monthsSince(s.installedAt);
+  const sym = (s.symptoms || []).filter((k) => k !== 'none');
+  return `<a class="card link-card bikecard" href="#/shoe/${s.id}">
+    <div><b>👟 ${esc(s.name)}</b>${isReplaceDue(s) ? ' <span class="chip warnchip">교체 시기</span>' : ''}
+    <div class="muted small">${esc(cleatLabel(s)) || '클릿 정보 없음'}${s.installedAt ? ` · 장착 ${esc(s.installedAt)} (${Math.max(0, Math.floor(mo))}개월)` : ''}</div>
+    <div class="muted small">${sym.length ? '🩺 불편: ' + sym.map((k) => SYMPTOMS[k]?.label).join(', ') : '🩺 불편한 곳 없음'}</div></div><span>›</span></a>`;
+}
+
+async function cleatScreen() {
+  setHeader('클릿');
+  const shoes = await store.all('shoes');
+  cleatPedal = cleatPedal || shoes[0]?.pedal || 'look';
+  const draw = () => {
+    view.innerHTML = `
+      <h2>👟 내 신발</h2>
+      <div class="bikes">${shoes.length ? shoes.map(shoeCard).join('') : '<p class="card muted">아직 등록한 신발이 없어요. 클릿을 바꾸기 전에 <b>지금 위치</b>를 먼저 저장해 두면 바꾼 뒤 비교할 수 있어요.</p>'}</div>
+      <a class="btn" href="#/shoe/new">+ 신발 등록</a>
+      <h2>📘 클릿 장착 가이드</h2>
+      <div class="chips">${Object.entries(PEDALS).map(([k, p]) => `<button class="chip-btn ${k === cleatPedal ? 'on' : ''}" data-pd="${k}">${p.label}</button>`).join('')}</div>
+      <div class="card sole-card">
+        <div class="solefig">${soleSVG(cleatPedal)}</div>
+        <div><p class="small">신발 바닥을 아래에서 본 그림이에요 (오른발). <b>번호를 누르면</b> 맞추는 방법이 나와요.</p><div class="tipbox" id="soleTip">① 앞뒤 · ② 좌우 · ③ 회전 순서로 맞춰요.</div></div>
+      </div>
+      ${guideSteps(cleatPedal).map((s, i) => `<details class="card step" ${i < 1 ? 'open' : ''}><summary><b>${i + 1}. ${s.t}</b></summary><ul>${s.b.map((x) => `<li>${x}</li>`).join('')}</ul></details>`).join('')}
+      <h2>🩺 불편한 곳별 조정 방향</h2>
+      ${Object.entries(SYMPTOMS).filter(([k]) => k !== 'none').map(([, s]) => `<details class="card step"><summary><b>${s.label}</b></summary><ul>${s.advice.map((a) => `<li>${a}</li>`).join('')}</ul></details>`).join('')}
+      <p class="hint">바꿀 땐 한 번에 하나만, 2~3mm · 1~2°씩. 통증이 계속되면 무리하지 말고 전문 피터나 의료진과 상담하세요.</p>`;
+    $$('[data-pd]').forEach((b) => b.onclick = () => { cleatPedal = b.dataset.pd; draw(); });
+    const show = (g) => {
+      $$('.snum', view).forEach((x) => x.classList.toggle('on', x === g));
+      const t = SOLE_TIPS[g.dataset.n];
+      $('#soleTip').innerHTML = `<b>${t.title}</b><br>${t.body}`;
+    };
+    $$('.snum', view).forEach((g) => {
+      g.onclick = () => show(g);
+      g.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(g); } };
+    });
+  };
+  draw();
+}
+
+async function shoeEdit(id) {
+  const isNew = id === 'new';
+  setHeader(isNew ? '신발 등록' : '신발 · 클릿 수정');
+  const old = isNew ? null : await store.get('shoes', Number(id));
+  if (!isNew && !old) { view.innerHTML = '<p class="card">신발을 찾을 수 없어요.</p>'; return; }
+  const s = old ? JSON.parse(JSON.stringify(old)) : { name: '', pedal: 'look', float: 'grey', installedAt: todayStr(), replaceMonths: 12, left: {}, right: {}, memo: '', history: [], symptoms: [] };
+  let symptoms = [];
+  let replaced = false;
+
+  const collect = () => {
+    s.name = $('#sName').value.trim();
+    s.installedAt = $('#sDate').value || s.installedAt;
+    s.replaceMonths = Number($('#sRep').value) || 12;
+    s.memo = $('#sMemo').value;
+    replaced = !!$('#sNew')?.checked;
+    for (const inp of $$('[data-side]', view)) {
+      s[inp.dataset.side] = s[inp.dataset.side] || {};
+      s[inp.dataset.side][inp.dataset.k] = inp.value === '' ? '' : Number(inp.value);
+    }
+  };
+  const drawAdvice = () => {
+    $$('[data-sy]', view).forEach((b) => b.classList.toggle('on', symptoms.includes(b.dataset.sy)));
+    const list = symptoms.filter((k) => k !== 'none');
+    $('#symAdvice').innerHTML = list.length
+      ? list.map((k) => `<div class="advice"><b>${SYMPTOMS[k].label}</b><ul>${SYMPTOMS[k].advice.map((a) => `<li>${a}</li>`).join('')}</ul></div>`).join('') + '<p class="muted small">한 번에 하나만, 2~3mm · 1~2°씩 바꿔 보세요.</p>'
+      : symptoms.includes('none') ? '<p class="muted small">👍 좋아요. 지금 위치를 그대로 기록해 둘게요.</p>' : '';
+  };
+  const draw = () => {
+    const P = PEDALS[s.pedal];
+    if (!P.floats.some((f) => f.key === s.float)) s.float = P.floats[1].key;
+    view.innerHTML = `
+      <div class="card ask" id="ask">
+        <h2>🩺 지금 불편한 곳이 있나요?</h2>
+        <p class="muted small">저장할 때마다 함께 기록돼요. 클릿을 바꾼 뒤 좋아졌는지 비교할 수 있어요. (여러 개 선택 가능)</p>
+        <div class="chips">${Object.entries(SYMPTOMS).map(([k, v]) => `<button class="chip-btn" data-sy="${k}">${v.label}</button>`).join('')}</div>
+        <div id="symAdvice"></div>
+      </div>
+      <div class="card form">
+        <label class="full">이름 *<input type="text" id="sName" value="${esc(s.name)}" placeholder="예: 로드화 (흰색)"></label>
+        <label>클릿 장착일<input type="date" id="sDate" value="${esc(s.installedAt)}"></label>
+        <label>교체 알림<select id="sRep">${[6, 12, 18, 24].map((m) => `<option value="${m}" ${Number(s.replaceMonths) === m ? 'selected' : ''}>${m}개월 뒤</option>`).join('')}</select></label>
+        ${!isNew ? `<label class="check full"><input type="checkbox" id="sNew" ${replaced ? 'checked' : ''}> 이번에 클릿을 새것으로 바꿨어요 (장착일을 오늘로)</label>` : ''}
+      </div>
+      <h2>페달 · 클릿</h2>
+      <div class="chips">${Object.entries(PEDALS).map(([k, p]) => `<button class="chip-btn ${k === s.pedal ? 'on' : ''}" data-pd="${k}">${p.label}</button>`).join('')}</div>
+      <div class="choices">${P.floats.map((f) => `<button class="choice ${f.key === s.float ? 'on' : ''}" data-fl="${f.key}"><b><span class="dot" style="background:${f.color}"></span> ${f.label} ${f.deg}°</b><small>${f.desc}</small></button>`).join('')}</div>
+      <h2>클릿 위치 <small class="muted">비워 둬도 돼요</small></h2>
+      <div class="card">
+        <table class="foot-table"><thead><tr><th></th><th>왼발</th><th>오른발</th></tr></thead><tbody>
+        ${Object.entries(FOOT_FIELDS).map(([k, f]) => `<tr><th>${f.label} <small class="muted">${f.unit}</small></th>
+          <td><input type="number" step="0.5" inputmode="decimal" data-side="left" data-k="${k}" value="${esc(s.left?.[k] ?? '')}" aria-label="왼발 ${f.label}"></td>
+          <td><input type="number" step="0.5" inputmode="decimal" data-side="right" data-k="${k}" value="${esc(s.right?.[k] ?? '')}" aria-label="오른발 ${f.label}"></td></tr>
+          <tr class="tiprow"><td colspan="3">${f.tip}</td></tr>`).join('')}
+        </tbody></table>
+        <label class="memo-l">메모<textarea id="sMemo" rows="2" placeholder="예: 오른발이 조금 더 바깥쪽이 편함">${esc(s.memo)}</textarea></label>
+        <p class="small"><a href="#/cleat">📘 재는 방법 · 장착 가이드 보기</a></p>
+      </div>
+      <button class="btn big" id="save">저장</button>
+      ${old?.history?.length ? `<h2>변경 기록</h2>${old.history.map((h) => `<div class="card small hist">
+        <b>${dateStr(h.at)}</b><div>${h.changes.map(esc).join(' · ')}</div>
+        <div class="muted">🩺 ${(h.symptoms || []).map((k) => SYMPTOMS[k]?.label || k).join(', ') || '-'}</div></div>`).join('')}
+        <p class="muted small">위에서부터 최신이에요. 바꾼 뒤 불편한 곳이 줄었는지 비교해 보세요.</p>` : ''}
+      ${!isNew ? '<button class="btn danger ghost" id="delShoe">신발 삭제</button>' : ''}`;
+    drawAdvice();
+    $$('[data-sy]', view).forEach((b) => b.onclick = () => {
+      const k = b.dataset.sy;
+      if (k === 'none') symptoms = symptoms.includes('none') ? [] : ['none'];
+      else symptoms = symptoms.includes(k) ? symptoms.filter((x) => x !== k) : [...symptoms.filter((x) => x !== 'none'), k];
+      drawAdvice();
+    });
+    $$('[data-pd]', view).forEach((b) => b.onclick = () => { collect(); s.pedal = b.dataset.pd; draw(); });
+    $$('[data-fl]', view).forEach((b) => b.onclick = () => { collect(); s.float = b.dataset.fl; draw(); });
+    $('#save').onclick = async () => {
+      collect();
+      if (!s.name) { toast('신발 이름을 입력해 주세요.'); $('#sName').focus(); return; }
+      if (!symptoms.length) { toast('불편한 곳을 먼저 골라 주세요. 없으면 "없음"을 눌러 주세요.'); $('#ask').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      if (replaced) s.installedAt = todayStr();
+      const changes = shoeChanges(old, s);
+      if (replaced) changes.unshift('클릿 새것으로 교체');
+      if (!changes.length) changes.push('위치 변경 없음 (상태만 기록)');
+      s.history = [{ at: Date.now(), changes, symptoms }, ...(old?.history || [])];
+      s.symptoms = symptoms;
+      s.createdAt = s.createdAt || Date.now();
+      s.updatedAt = Date.now();
+      const newId = await store.put('shoes', s);
+      store.saveSettings({ lastShoeId: s.id ?? newId });
+      toast('저장했어요.');
+      nav('cleat');
+    };
+    $('#delShoe')?.addEventListener('click', async () => {
+      if (!confirm(`"${s.name}" 신발과 변경 기록을 삭제할까요? 되돌릴 수 없어요.`)) return;
+      await store.del('shoes', s.id);
+      toast('삭제했어요.');
+      nav('cleat');
+    });
+  };
+  draw();
 }
 
 // ---------- 내 자전거 ----------
@@ -1060,7 +1334,7 @@ function guide() {
     <a class="btn big" href="#/setup">자세 분석 시작</a>`;
 }
 
-const routes = { '': home, setup, capture: captureScreen, result, history: historyScreen, compare, aero: aeroSetup, 'aero-run': aeroRun, settings, guide, bikes: bikesScreen, bike: bikeEdit };
+const routes = { '': home, setup, capture: captureScreen, result, history: historyScreen, compare, ride: rideSetup, 'ride-run': rideRun, 'ride-result': rideResult, aero: () => rideSetup('tt'), 'aero-run': () => nav('ride'), cleat: cleatScreen, shoe: shoeEdit, settings, guide, bikes: bikesScreen, bike: bikeEdit };
 
 // 서비스 워커 (오프라인 · 홈 화면 앱)
 // 업데이트: 앱을 다시 띄울 때마다 새 버전 확인 → 새 버전이 오면 아래에 "눌러서 적용" 안내

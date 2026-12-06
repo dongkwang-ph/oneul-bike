@@ -235,3 +235,61 @@ body.staging #updBar { display: none; }
 .geo-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .geo-thumb .x { position: absolute; top: 2px; right: 2px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0,0,0,.75); color: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer; }
 #geoAdd[hidden], #geoRead[hidden] { display: none; }
+
+/* v1.3.0 라이딩 자세 점검 */
+.issue-list { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ichip { background: var(--card2); border: 1px solid var(--line); border-radius: 999px; padding: .3rem .7rem; font-size: .88rem; }
+.check-line { display: flex; align-items: center; gap: .5rem; margin: .8rem 0; }
+.check-line input { width: 1.3rem; height: 1.3rem; }
+.issue-row { position: absolute; right: 2vw; bottom: 3vh; display: flex; flex-direction: column; gap: .4vh; align-items: flex-end; }
+.issue-row[hidden] { display: none; }
+.issue-row span { background: rgba(0,0,0,.72); border: 2px solid #166534; color: #bbf7d0; border-radius: 12px; padding: .2em .7em; font-size: clamp(.8rem, 1.7vw, 1.4rem); font-weight: 700; }
+.issue-row span.bad { border-color: var(--warn); color: #fecaca; background: rgba(127,29,29,.85); }
+.rtable { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.rtable th, .rtable td { padding: .45rem .3rem; border-bottom: 1px solid var(--line); text-align: left; }
+.rtable th { color: var(--muted); font-weight: 600; }
+.pct { color: var(--c); font-weight: 800; }
+.ride-tl { width: 100%; height: auto; }
+.ride-tl text { fill: var(--muted); font-size: 12px; }
+.ride-tl .ref { stroke: #475569; stroke-dasharray: 4 4; }
+.ride-tl .reft { font-size: 11px; }
+
+/* v1.3.0 클릿 */
+.sole-card { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 1rem; align-items: start; }
+@media (max-width: 520px) { .sole-card { grid-template-columns: 1fr; } .solefig { max-width: 240px; margin: 0 auto; } }
+.solesvg { width: 100%; height: auto; }
+.solesvg .sole { fill: #1a2540; stroke: #64748b; stroke-width: 2.5; }
+.solesvg .cleat { fill: #334155; stroke: #94a3b8; stroke-width: 2; }
+.solesvg .bolt { fill: #0b1220; stroke: #cbd5e1; stroke-width: 1.5; }
+.solesvg .bone { fill: #facc15; }
+.solesvg .ballline { stroke: #facc15; stroke-width: 2; stroke-dasharray: 6 4; }
+.solesvg .axis { stroke: #38bdf8; stroke-width: 2; }
+.solesvg .arrow { stroke: #38bdf8; stroke-width: 2.5; }
+.solesvg .lbl { fill: #94a3b8; font-size: 13px; }
+.solesvg .lbl.small { font-size: 11px; fill: #cbd5e1; }
+.solesvg .snum { cursor: pointer; outline: none; }
+.solesvg .snum .hit { fill: transparent; }
+.solesvg .snum .nc { fill: #0b1220; stroke: #38bdf8; stroke-width: 2.5; animation: pulse 1.4s ease-in-out 2; }
+.solesvg .snum text { fill: #fff; font-size: 16px; font-weight: 800; text-anchor: middle; pointer-events: none; }
+.solesvg .snum.on .nc, .solesvg .snum:focus-visible .nc { fill: #38bdf8; }
+.step summary { padding: .1rem 0; }
+.step ul { margin: .5rem 0 0; padding-left: 1.2rem; }
+.step li { margin: .3rem 0; }
+.ask { border: 2px solid #5c4813; }
+.ask h2 { margin-top: 0; }
+.advice { background: var(--card2); border-radius: 10px; padding: .5rem .8rem; margin: .5rem 0; font-size: .92rem; }
+.advice ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+.dot { display: inline-block; width: .85em; height: .85em; border-radius: 50%; border: 1px solid #94a3b8; vertical-align: -.05em; }
+.foot-table { width: 100%; border-collapse: collapse; }
+.foot-table th { text-align: left; font-weight: 600; padding: .3rem; }
+.foot-table td { padding: .3rem; }
+.foot-table .tiprow td { color: var(--muted); font-size: .8rem; padding-top: 0; border-bottom: 1px solid var(--line); }
+.memo-l { display: flex; flex-direction: column; gap: .3rem; margin-top: .8rem; color: var(--muted); font-size: .9rem; }
+.memo-l textarea { background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: .6rem; font: inherit; }
+.hist div { margin-top: .2rem; }
+.chip.warnchip { background: #3b1414; color: #fecaca; }
+.sole-legend { display: flex; flex-direction: column; gap: .25rem; font-size: .8rem; color: var(--muted); margin-top: .3rem; }
+.sole-legend i { display: inline-block; vertical-align: middle; margin-right: .4rem; }
+.lg-bone { width: .7rem; height: .7rem; border-radius: 50%; background: #facc15; }
+.lg-ball { width: 1.4rem; border-top: 2px dashed #facc15; }
+.lg-axis { width: 1.4rem; border-top: 2px solid #38bdf8; }

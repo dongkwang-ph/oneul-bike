@@ -20,19 +20,19 @@ export function makeFrames(o = {}) {
   const {
     seconds = 25, fps = 20, rpm = 90, pxPerCm = 5, heightCm = 175,
     bbDropCm = 72.5, noisePx = 1.5, bounceCm = 1, torsoDeg = 40, fwd = 1,
-    W = 1280, H = 720, seed = 1,
+    W = 1280, H = 720, seed = 1, hipDxCm = 0, t0 = 0,
   } = o;
   let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
   const thigh = 0.245 * heightCm * pxPerCm;
   const shank = 0.246 * heightCm * pxPerCm;
   const crank = 17.25 * pxPerCm;
-  const hip0 = { x: W / 2 - fwd * 100, y: 230 };
+  const hip0 = { x: W / 2 - fwd * 100 + fwd * hipDxCm * pxPerCm, y: 230 };
   const bb = { x: hip0.x + fwd * 8 * pxPerCm, y: hip0.y + bbDropCm * pxPerCm };
   const frames = [];
   const truth = { knee: [], hip: [] };
   for (let i = 0; i < seconds * fps; i++) {
-    const t = (i * 1000) / fps + rnd() * 5;
+    const t = t0 + (i * 1000) / fps + rnd() * 5;
     const th = (2 * Math.PI * rpm * t) / 60000; // 크랭크 각
     const pedal = { x: bb.x + fwd * crank * Math.sin(th), y: bb.y + crank * Math.cos(th) };
     const ankle = { x: pedal.x - fwd * 4 * pxPerCm, y: pedal.y - 8 * pxPerCm };

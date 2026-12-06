@@ -3,6 +3,8 @@ import Anthropic from 'https://esm.sh/@anthropic-ai/sdk@1.17.0';
 import { METRICS, POSTURES, RANGES, TAGS, statusOf, STATUS_LABEL } from './references.js';
 import { setupLines, geoLines, GEO_FIELDS } from './fields.js';
 import { barChanges } from './sim.js';
+import { shoeText } from './cleat.js';
+import { CYCLE_METRICS, ISSUES } from './ridecore.js';
 
 export const MODELS = {
   'claude-opus-5-5': 'Claude Opus 5.5 (기본 · 가장 정확)',
@@ -27,6 +29,7 @@ const SYSTEM = `당신은 경험 많은 자전거 피팅 전문가이자 코치�
 - 각 조정이 어떤 분류인지 action이나 reason에 짧게 밝혀 줍니다 (예: "공구로 바로 조정", "스템 교체 필요").
 - 스페이서는 스티어러 튜브에 남은 길이 안에서만 올릴 수 있고, 안장 앞뒤는 레일 표시 범위 안에서만 움직일 수 있다는 한계를 고려합니다.
 - 클립온 에어로바를 쓰는 로드 자전거라면 전용 TT 프레임처럼 시트 각도를 크게 바꿀 수 없습니다. 안장을 레일 앞쪽으로, 앞으로 기운 시트포스트, 패드 높이·거리 조정 등 클립온 환경에서 가능한 방법을 제안합니다.
+- 신발·클릿 정보가 있으면 무릎·발 문제와 연결해 클릿 조정(앞뒤·좌우·회전, 한 번에 1~2mm·1~2°)도 제안할 수 있습니다. 클릿 위치 값은 비어 있을 수 있습니다.
 - 핸들 위치 계산값이 주어지면 스템·스페이서 변경 효과(mm)를 근거로 구체적으로 제안합니다.
 - 통증이나 부상 가능성이 있으면 전문 피터나 의료진 상담을 권합니다.
 - 자세 유형(로드 편안/공격/TT)의 목적에 맞게 평가합니다. TT는 공기저항과 파워 유지의 균형을 봅니다.
@@ -120,7 +123,7 @@ ${bikeText(session)}
 
 ## 현재 세팅
 ${setupText(session)}
-
+${session.shoe ? `\n## 신발·클릿\n${shoeText(session.shoe)}\n` : ''}
 ## 측정값 (페달 여러 바퀴 중앙값)
 ${metricLines(session)}
 
@@ -271,4 +274,88 @@ export async function readGeometry({ apiKey, files, file, better = false }) {
   try { data = JSON.parse(text); } catch { throw new CoachError('표를 읽지 못했어요. 다시 시도하거나 더 정확한 모델로 읽어 보세요.'); }
   if (!data.sizes?.length) throw new CoachError('이미지에서 지오메트리 표를 찾지 못했어요.');
   return { ...data, model: res.model };
+}
+
+// ---- 라이딩 자세 점검 조언 (숫자만 보냄) ----
+const RIDE_SYSTEM = `당신은 경험 많은 자전거 코치입니다. 실내 스마트로라에서 측면 카메라로 라이더를 실시간 점검한 결과를 봅니다.
+자전거 피팅(세팅)은 이미 맞다고 가정하고, 라이더의 습관·자세 유지·페달링 기술을 평가합니다.
+
+입력: 처음 15초의 기준 자세, 초반·후반 1/3 구간 중앙값, 항목별 흐트러진 비율과 음성 알림 횟수, 30초 단위 기록.
+- 상체 각도: 엉덩이→어깨 선이 수평과 이루는 각도. 커지면 상체가 올라온 것
+- 엉덩이 위치: 기준 대비 앞(+)/뒤(-) cm. 안장 위에서 미끄러짐
+- 어깨·골반 위아래 흔들림: 페달 한 바퀴 동안 위아래 움직임 cm
+- 3시 발 기울기: 발이 가장 앞에 왔을 때 뒤꿈치가 발끝보다 내려간 각도(+)
+
+원칙:
+- 한국어, 존댓말, 짧고 실용적으로. 고칠 점은 가장 중요한 1~3개만.
+- 각 고칠 점에 로라 위에서 바로 할 수 있는 연습 방법(drill)을 붙입니다.
+- 카메라 측정은 오차가 있으니 작은 차이를 과장하지 않습니다.
+- 언제부터 흐트러졌는지(피로)와 그 원인(코어 피로, 케이던스, 기어 등)을 짚습니다.
+- 계속 같은 방향으로 무너지면 세팅 문제일 수도 있으니 자세 분석을 권할 수 있습니다.
+- 통증이 의심되면 전문가 상담을 권합니다.`;
+
+const RIDE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['summary', 'improvements', 'good_points', 'next_focus', 'caution'],
+  properties: {
+    summary: { type: 'string', description: '2~3문장 총평' },
+    improvements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'detail', 'drill'],
+        properties: { title: { type: 'string' }, detail: { type: 'string' }, drill: { type: 'string' } },
+      },
+    },
+    good_points: { type: 'array', items: { type: 'string' } },
+    next_focus: { type: 'string', description: '다음 점검 때 집중할 한 가지' },
+    caution: { type: 'string', description: '측정 한계나 주의사항. 없으면 빈 문자열' },
+  },
+};
+
+function rideText(r) {
+  const f = (v, d = 1) => (v == null ? '-' : Number(v).toFixed(d));
+  const rows = Object.entries(CYCLE_METRICS).map(([k, m]) => `- ${m.label}: 기준 ${f(r.base?.[k], m.d)} / 초반 ${f(r.early?.[k], m.d)} / 후반 ${f(r.late?.[k], m.d)} ${m.unit}`);
+  const iss = r.watch.map((k) => `- ${ISSUES[k].label}: 흐트러진 바퀴 ${r.cycles ? Math.round((r.issueCycles[k] / r.cycles) * 100) : 0}%, 음성 알림 ${r.alerts[k] || 0}회`);
+  const tl = (r.timeline || []).map((b) => `${f(b.min, 1)}분: 좋은 자세 ${b.goodPct ?? '-'}%, 케이던스 ${f(b.cadence, 0)}, 상체 ${f(b.torso, 0)}°, 엉덩이 ${f(b.slide)}cm`);
+  return `## 점검 정보
+- 자세 유형: ${POSTURES[r.posture]?.label} (${POSTURES[r.posture]?.desc})
+- 기준: ${r.mode === 'fixed' ? '일반 TT 기준(상체 25° 이하)' : '처음 15초 내 자세'}
+- 점검 시간: ${Math.round(r.durationS / 60)}분, 페달 ${r.cycles}바퀴, 좋은 자세 비율 ${r.goodPct}%
+- 흐트러지기 시작한 시점: ${r.firstDropMin != null ? '약 ' + Math.round(r.firstDropMin) + '분' : '없음'}
+
+## 지표 (기준 / 초반 / 후반)
+${rows.join('\n')}
+
+## 항목별
+${iss.join('\n')}
+
+## 30초 단위 기록
+${tl.join('\n') || '-'}`;
+}
+
+export async function askRideCoach({ apiKey, model, record, prev }) {
+  if (!apiKey) throw new CoachError('설정에서 Claude API 키를 먼저 입력해 주세요.');
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
+  const text = rideText(record) + (prev ? `\n\n## 지난 점검 (같은 자세)\n${new Date(prev.createdAt).toLocaleString('ko-KR')} · 좋은 자세 ${prev.goodPct}% · 알림 ${prev.totalAlerts}회` : '') + '\n\n위 결과를 보고 라이딩 습관을 평가하고 고칠 점을 알려주세요.';
+  const params = {
+    model,
+    max_tokens: 8000,
+    system: RIDE_SYSTEM,
+    messages: [{ role: 'user', content: text }],
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: RIDE_SCHEMA } },
+  };
+  let res;
+  try {
+    res = await client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+  } catch (e) {
+    if (e instanceof Anthropic.BadRequestError) res = await client.messages.create(params).catch(toCoachError);
+    else toCoachError(e);
+  }
+  if (res.stop_reason === 'refusal') throw new CoachError('AI가 이 요청에 답하지 않았어요. 다시 시도해 주세요.');
+  if (res.stop_reason === 'max_tokens') throw new CoachError('AI 답변이 너무 길어 잘렸어요. 다시 시도해 주세요.');
+  const out = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  try { return { ...JSON.parse(out), model: res.model }; } catch { throw new CoachError('AI 답변을 읽지 못했어요. 다시 시도해 주세요.'); }
 }
